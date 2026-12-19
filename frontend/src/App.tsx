@@ -34,6 +34,7 @@ import { GlobalComparisonView } from './components/country/GlobalComparisonView'
 import { MasterComplianceDashboard } from './components/dashboard/MasterComplianceDashboard';
 import { SourcesGovernanceView } from './components/governance/SourcesGovernanceView';
 import { ClientRoadmapView } from './components/roadmap/ClientRoadmapView';
+import { EntityRationalizationStudio } from './studio/components/EntityRationalizationStudio';
 
 const SIDEBAR_STORAGE_KEY = 'atlas.sidebarCollapsed';
 const CHECKED_STORAGE_KEY = 'atlas.agent0.checkedIds';
@@ -146,6 +147,7 @@ export default function App() {
   );
   const [theme, setTheme] = useState<ThemeMode>(() => loadStoredTheme());
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
+  const [studioMode, setStudioMode] = useState<boolean>(true);
 
   const [agent0Session, setAgent0Session] = useState<Agent0Session>(() => ({
     ...DEFAULT_AGENT0_SESSION,
@@ -385,6 +387,10 @@ export default function App() {
       })}
     </nav>
   );
+
+  if (studioMode) {
+    return <EntityRationalizationStudio onBackToAtlas={() => setStudioMode(false)} />;
+  }
 
   return (
     <div className="min-h-screen flex bg-slate-950 text-slate-100">

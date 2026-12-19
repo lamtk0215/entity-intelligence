@@ -1,0 +1,1068 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Background,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  type Connection,
+  type Edge,
+  type Node,
+  MarkerType,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import {
+  AlertTriangle,
+  Building2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  GitFork,
+  LayoutDashboard,
+  Link2,
+  Plus,
+  RefreshCw,
+  Settings,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { studioDb } from '../db/indexedDb';
+import { createGlobalHorizonDemo, DEMO_GROUP_ID, DEMO_LABEL } from '../data/demoGlobalHorizon';
+import { analyzeOwnership } from '../engine/ownership';
+import { exportStudioPdf, exportStudioWorkbook } from '../engine/exporters';
+import type {
+  EntityClassification,
+  EntityStatus,
+  RelationshipType,
+  StudioBackupPayload,
+  StudioEntity,
+  StudioGroup,
+  StudioLayout,
+  StudioRelationship,
+  StudioScenario,
+} from '../types';
+
+type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'reports' | 'settings';
+type ChartMode = 'ownership' | 'flows' | 'risk';
+
+const CLASSIFICATIONS: EntityClassification[] = [
+  'Holding',
+  'Trading',
+  'Manufacturing',
+  'Distribution',
+  'Intellectual Property Holding',
+  'Research & Development',
+  'Services',
+  'Financing / Treasury',
+  'Procurement',
+  'Regional Headquarters',
+  'Dormant',
+  'SPV',
+  'Partnership',
+  'Branch',
+  'Other',
+];
+
+const REL_TYPES: RelationshipType[] = [
+  'Ownership',
+  'Trade',
+  'Services',
+  'Royalty / IP',
+  'Dividend',
+  'Loan / Financing',
+  'Guarantee',
+  'Other',
+];
+
+const STATUS_OPTIONS: EntityStatus[] = ['Active', 'Dormant', 'In Liquidation', 'Struck Off', 'Proposed'];
+
+const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void }> = ({
+  onBackToAtlas,
+}) => {
+  const [tab, setTab] = useState<StudioTab>('overview');
+  const [chartMode, setChartMode] = useState<ChartMode>('ownership');
+  const [groups, setGroups] = useState<StudioGroup[]>([]);
+  const [scenarios, setScenarios] = useState<StudioScenario[]>([]);
+  const [entities, setEntities] = useState<StudioEntity[]>([]);
+  const [relationships, setRelationships] = useState<StudioRelationship[]>([]);
+  const [layouts, setLayouts] = useState<StudioLayout[]>([]);
+  const [activeGroupId, setActiveGroupId] = useState<string>('');
+  const [activeScenarioId, setActiveScenarioId] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [statusMsg, setStatusMsg] = useState<string>('');
+  const [connectSourceId, setConnectSourceId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [jurisdictionFilter, setJurisdictionFilter] = useState('ALL');
+  const [rfNodes, setRfNodes] = useState<Node[]>([]);
+
+  // Simple entity form state
+  const [newEntityName, setNewEntityName] = useState('');
+  const [newEntityJur, setNewEntityJur] = useState('HK');
+  const [newEntityClass, setNewEntityClass] = useState<EntityClassification>('Trading');
+  const [newEntityStatus, setNewEntityStatus] = useState<EntityStatus>('Active');
+  const [newEntityHeadcount, setNewEntityHeadcount] = useState(0);
+  const [newEntityRevenue, setNewEntityRevenue] = useState(0);
+  const [newEntityCompliance, setNewEntityCompliance] = useState(0);
+
+  // Simple relationship form state
+  const [relSource, setRelSource] = useState('');
+  const [relTarget, setRelTarget] = useState('');
+  const [relType, setRelType] = useState<RelationshipType>('Ownership');
+  const [relPct, setRelPct] = useState(100);
+  const [relAmount, setRelAmount] = useState(0);
+  const [relCurrency, setRelCurrency] = useState('USD');
+  const [relDesc, setRelDesc] = useState('');
+
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const reloadFromDb = useCallback(async () => {
+    const data = await studioDb.loadAll();
+    setGroups(data.groups);
+    setScenarios(data.scenarios);
+    setEntities(data.entities);
+    setRelationships(data.relationships);
+    setLayouts(data.layouts);
+    if (data.groups.length > 0 && !data.groups.some((g) => g.id === activeGroupId)) {
+      const g = data.groups[0];
+      setActiveGroupId(g.id);
+      const s = data.scenarios.find((sc) => sc.groupId === g.id);
+      if (s) setActiveScenarioId(s.id);
+    }
+    setLoading(false);
+  }, [activeGroupId]);
+
+  useEffect(() => {
+    void reloadFromDb();
+  }, [reloadFromDb]);
+
+  const activeGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
+  const activeScenario =
+    scenarios.find((s) => s.id === activeScenarioId && s.groupId === activeGroup?.id) ??
+    scenarios.find((s) => s.groupId === activeGroup?.id);
+
+  const groupEntities = useMemo(
+    () =>
+      entities.filter(
+        (e) =>
+          e.groupId === activeGroup?.id &&
+          e.scenarioId === activeScenario?.id
+      ),
+    [entities, activeGroup?.id, activeScenario?.id]
+  );
+
+  const groupRelationships = useMemo(
+    () =>
+      relationships.filter(
+        (r) =>
+          r.groupId === activeGroup?.id &&
+          r.scenarioId === activeScenario?.id
+      ),
+    [relationships, activeGroup?.id, activeScenario?.id]
+  );
+
+  const ownershipAnalysis = useMemo(
+    () => analyzeOwnership(groupEntities, groupRelationships),
+    [groupEntities, groupRelationships]
+  );
+
+  const jurisdictions = useMemo(
+    () => Array.from(new Set(groupEntities.map((e) => e.jurisdiction))).sort(),
+    [groupEntities]
+  );
+
+  const filteredEntities = useMemo(
+    () =>
+      groupEntities.filter((e) => {
+        if (jurisdictionFilter !== 'ALL' && e.jurisdiction !== jurisdictionFilter) return false;
+        if (
+          search.trim() &&
+          !`${e.legalName} ${e.jurisdiction} ${e.classification}`
+            .toLowerCase()
+            .includes(search.toLowerCase())
+        ) {
+          return false;
+        }
+        return true;
+      }),
+    [groupEntities, jurisdictionFilter, search]
+  );
+
+  // Sync React Flow nodes when scenario entities/mode/layout change
+  useEffect(() => {
+    const layout = layouts.find((l) => l.scenarioId === activeScenario?.id);
+    const nextNodes: Node[] = filteredEntities.map((entity, idx) => {
+      const pos = layout?.positions[entity.id] ?? {
+        x: (idx % 4) * 260 + 40,
+        y: Math.floor(idx / 4) * 140 + 40,
+      };
+      const isDormant = entity.status === 'Dormant' || entity.classification === 'Dormant';
+      const hasZeroHeadcount = entity.headcount === 0 && entity.classification !== 'Holding';
+      const borderColor =
+        chartMode === 'risk'
+          ? isDormant
+            ? '#dc2626'
+            : hasZeroHeadcount
+              ? '#d97706'
+              : '#16a34a'
+          : isDormant
+            ? '#94a3b8'
+            : '#1e3a5f';
+
+      return {
+        id: entity.id,
+        position: pos,
+        data: {
+          label: (
+            <div className="text-left leading-tight">
+              <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                <span>{entity.jurisdiction}</span>
+                <span>{entity.status}</span>
+              </div>
+              <div className="mt-0.5 text-xs font-semibold text-slate-900">{entity.legalName}</div>
+              <div className="mt-0.5 text-[10px] text-slate-600">
+                {entity.classification} · {entity.headcount} emp
+              </div>
+            </div>
+          ),
+        },
+        style: {
+          width: 210,
+          borderRadius: 8,
+          border: `2px solid ${borderColor}`,
+          background: connectSourceId === entity.id ? '#eff6ff' : '#ffffff',
+          padding: 8,
+        },
+      };
+    });
+    setRfNodes(nextNodes);
+  }, [filteredEntities, layouts, activeScenario?.id, chartMode, connectSourceId]);
+
+  const rfEdges: Edge[] = useMemo(() => {
+    const visibleIds = new Set(filteredEntities.map((e) => e.id));
+    return groupRelationships
+      .filter((r) => visibleIds.has(r.sourceEntityId) && visibleIds.has(r.targetEntityId))
+      .filter((r) => (chartMode === 'flows' ? r.type !== 'Ownership' : chartMode === 'ownership' ? r.type === 'Ownership' : true))
+      .map((r) => ({
+        id: r.id,
+        source: r.sourceEntityId,
+        target: r.targetEntityId,
+        label:
+          r.type === 'Ownership'
+            ? `${r.ownershipPct ?? '?'}%`
+            : `${r.type}${r.annualAmount ? ` (${r.currency ?? 'USD'} ${(r.annualAmount / 1_000_000).toFixed(1)}M)` : ''}`,
+        markerEnd: { type: MarkerType.ArrowClosed },
+        style: {
+          stroke: r.type === 'Ownership' ? '#1e3a5f' : r.type === 'Royalty / IP' ? '#7c3aed' : '#2563eb',
+          strokeWidth: r.type === 'Ownership' ? 2 : 1.5,
+        },
+        labelStyle: { fontSize: 10, fill: '#0f172a', fontWeight: 600 },
+      }));
+  }, [groupRelationships, filteredEntities, chartMode]);
+
+  const handleNodeDragStop = useCallback((_: MouseEvent | TouchEvent, node: Node) => {
+    setRfNodes((nds) => nds.map((n) => (n.id === node.id ? { ...n, position: node.position } : n)));
+  }, []);
+
+  const handleSaveLayout = async () => {
+    if (!activeScenario) return;
+    const positions: Record<string, { x: number; y: number }> = {};
+    for (const n of rfNodes) {
+      positions[n.id] = { x: Math.round(n.position.x), y: Math.round(n.position.y) };
+    }
+    const layout: StudioLayout = {
+      scenarioId: activeScenario.id,
+      positions,
+      updatedAt: new Date().toISOString(),
+    };
+    await studioDb.saveLayout(layout);
+    setLayouts((prev) => [...prev.filter((l) => l.scenarioId !== activeScenario.id), layout]);
+    setStatusMsg('Chart layout saved locally in IndexedDB.');
+  };
+
+  const handleConnect = async (conn: Connection) => {
+    if (!conn.source || !conn.target || !activeGroup || !activeScenario) return;
+    const newRel: StudioRelationship = {
+      id: makeId('rel'),
+      groupId: activeGroup.id,
+      scenarioId: activeScenario.id,
+      sourceEntityId: conn.source,
+      targetEntityId: conn.target,
+      type: chartMode === 'flows' ? 'Services' : 'Ownership',
+      ownershipPct: chartMode === 'flows' ? undefined : 100,
+      votingPct: chartMode === 'flows' ? undefined : 100,
+      financialYear: 2026,
+      verificationStatus: 'User entered',
+      lastUpdated: new Date().toISOString(),
+    };
+    await studioDb.saveRelationship(newRel);
+    setRelationships((prev) => [...prev, newRel]);
+    setStatusMsg(`Created ${newRel.type} link.`);
+  };
+
+  const handleNodeClick = async (_: React.MouseEvent, node: Node) => {
+    if (!connectSourceId) return;
+    if (connectSourceId === node.id) {
+      setConnectSourceId(null);
+      return;
+    }
+    await handleConnect({ source: connectSourceId, target: node.id, sourceHandle: null, targetHandle: null });
+    setConnectSourceId(null);
+  };
+
+  const handleLoadDemo = async () => {
+    const bundle = createGlobalHorizonDemo();
+    await studioDb.loadBundle(bundle);
+    setActiveGroupId(DEMO_GROUP_ID);
+    setActiveScenarioId(bundle.scenario.id);
+    await reloadFromDb();
+    setStatusMsg('Loaded fictional GLOBAL HORIZON GROUP demo data.');
+  };
+
+  const handleCreateUserGroup = async () => {
+    const now = new Date().toISOString();
+    const g: StudioGroup = {
+      id: makeId('grp'),
+      name: 'New Corporate Group',
+      reportingCurrency: 'USD',
+      isDemo: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const s: StudioScenario = {
+      id: makeId('scn'),
+      groupId: g.id,
+      name: 'Existing Structure',
+      isBaseline: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await studioDb.saveGroup(g);
+    await studioDb.saveScenario(s);
+    setGroups((prev) => [...prev, g]);
+    setScenarios((prev) => [...prev, s]);
+    setActiveGroupId(g.id);
+    setActiveScenarioId(s.id);
+    setStatusMsg('Created blank local group.');
+  };
+
+  const handleAddEntity = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEntityName.trim() || !activeGroup || !activeScenario) return;
+    const entity: StudioEntity = {
+      id: makeId('ent'),
+      groupId: activeGroup.id,
+      scenarioId: activeScenario.id,
+      legalName: newEntityName.trim(),
+      jurisdiction: newEntityJur.trim().toUpperCase(),
+      taxResidence: newEntityJur.trim().toUpperCase(),
+      classification: newEntityClass,
+      businessActivity: `${newEntityClass} operations`,
+      status: newEntityStatus,
+      headcount: Number(newEntityHeadcount) || 0,
+      annualRevenue: { amount: Number(newEntityRevenue) || 0, currency: 'USD', financialYear: 2026 },
+      annualExpenses: { amount: 0, currency: 'USD', financialYear: 2026 },
+      totalAssets: { amount: 0, currency: 'USD', financialYear: 2026 },
+      complianceCost: { amount: Number(newEntityCompliance) || 0, currency: 'USD', financialYear: 2026 },
+      verificationStatus: 'User entered',
+      isDemo: activeGroup.isDemo,
+      lastUpdated: new Date().toISOString(),
+    };
+    await studioDb.saveEntity(entity);
+    setEntities((prev) => [...prev, entity]);
+    setNewEntityName('');
+    setStatusMsg(`Added entity: ${entity.legalName}`);
+  };
+
+  const handleDeleteEntity = async (id: string) => {
+    await studioDb.deleteEntity(id);
+    const linked = relationships.filter((r) => r.sourceEntityId === id || r.targetEntityId === id);
+    for (const r of linked) await studioDb.deleteRelationship(r.id);
+    setEntities((prev) => prev.filter((e) => e.id !== id));
+    setRelationships((prev) => prev.filter((r) => r.sourceEntityId !== id && r.targetEntityId !== id));
+    setStatusMsg('Entity and linked relationships removed.');
+  };
+
+  const handleAddRelationship = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!relSource || !relTarget || !activeGroup || !activeScenario) return;
+    const rel: StudioRelationship = {
+      id: makeId('rel'),
+      groupId: activeGroup.id,
+      scenarioId: activeScenario.id,
+      sourceEntityId: relSource,
+      targetEntityId: relTarget,
+      type: relType,
+      ownershipPct: relType === 'Ownership' ? Number(relPct) : undefined,
+      votingPct: relType === 'Ownership' ? Number(relPct) : undefined,
+      annualAmount: relType !== 'Ownership' ? Number(relAmount) : undefined,
+      amount: relType !== 'Ownership' ? Number(relAmount) : undefined,
+      currency: relType !== 'Ownership' ? relCurrency : undefined,
+      financialYear: 2026,
+      description: relDesc || undefined,
+      verificationStatus: 'User entered',
+      isDemo: activeGroup.isDemo,
+      lastUpdated: new Date().toISOString(),
+    };
+    await studioDb.saveRelationship(rel);
+    setRelationships((prev) => [...prev, rel]);
+    setRelDesc('');
+    setStatusMsg(`Added ${rel.type} relationship.`);
+  };
+
+  const handleExportJson = async () => {
+    const payload = await studioDb.exportBackup();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ers-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMsg('JSON backup exported.');
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text) as StudioBackupPayload;
+      await studioDb.restoreBackup(payload);
+      await reloadFromDb();
+      setStatusMsg('Backup restored successfully from JSON.');
+    } catch (err) {
+      setStatusMsg(`Import failed: ${err instanceof Error ? err.message : 'Invalid file'}`);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (!window.confirm('Delete ALL local Entity Rationalization Studio data from this browser?')) return;
+    await studioDb.clearAll();
+    setGroups([]);
+    setScenarios([]);
+    setEntities([]);
+    setRelationships([]);
+    setLayouts([]);
+    setActiveGroupId('');
+    setActiveScenarioId('');
+    setStatusMsg('All local Studio data deleted.');
+  };
+
+  const entityName = (id: string) => groupEntities.find((e) => e.id === id)?.legalName ?? id;
+  const totalCompliance = groupEntities.reduce((sum, e) => sum + e.complianceCost.amount, 0);
+  const dormantCount = groupEntities.filter((e) => e.status === 'Dormant' || e.classification === 'Dormant').length;
+
+  const navItems: { id: StudioTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'structure', label: 'Group Structure', icon: GitFork },
+    { id: 'entities', label: 'Entities', icon: Building2 },
+    { id: 'relationships', label: 'Relationships', icon: Link2 },
+    { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
+    { id: 'settings', label: 'Settings', icon: Settings },
+  ];
+
+  return (
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row">
+      {/* Left Navigation Sidebar (Desktop/Tablet) */}
+      <aside className="hidden w-60 shrink-0 flex-col bg-slate-900 text-slate-100 md:flex">
+        <div className="border-b border-slate-800 p-4">
+          <div className="text-xs font-semibold uppercase tracking-wider text-sky-400">
+            Entity Rationalization Studio
+          </div>
+          <div className="mt-1 text-[11px] text-slate-400">Local-First · IndexedDB MVP</div>
+        </div>
+        <nav className="flex-1 space-y-1 p-3">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setTab(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition ${
+                  active ? 'bg-sky-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+                {item.label}
+              </button>
+            );
+          })}
+        </nav>
+        {onBackToAtlas && (
+          <div className="border-t border-slate-800 p-3">
+            <button
+              onClick={onBackToAtlas}
+              className="w-full rounded-md border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
+            >
+              Back to ATLAS Compliance
+            </button>
+          </div>
+        )}
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col pb-16 md:pb-0">
+        {/* Global Toolbar */}
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-base font-semibold text-slate-900">
+              {activeGroup ? activeGroup.name : 'No Group Loaded'}
+            </h1>
+            {activeGroup?.isDemo && (
+              <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
+                {DEMO_LABEL}
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {groups.length > 0 && (
+              <select
+                value={activeGroup?.id ?? ''}
+                onChange={(e) => {
+                  setActiveGroupId(e.target.value);
+                  const s = scenarios.find((sc) => sc.groupId === e.target.value);
+                  if (s) setActiveScenarioId(s.id);
+                }}
+                className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} {g.isDemo ? '(Demo)' : ''}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              onClick={handleLoadDemo}
+              className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+            >
+              <RefreshCw className="h-3.5 w-3.5" /> Load Demo Group
+            </button>
+            <button
+              onClick={handleCreateUserGroup}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              <Plus className="h-3.5 w-3.5" /> New Group
+            </button>
+          </div>
+        </header>
+
+        {statusMsg && (
+          <div className="border-b border-sky-200 bg-sky-50 px-4 py-1.5 text-xs text-sky-900">
+            {statusMsg}
+          </div>
+        )}
+
+        <main className="flex-1 p-4">
+          {loading ? (
+            <div className="text-sm text-slate-500">Loading local IndexedDB workspace…</div>
+          ) : !activeGroup ? (
+            <div className="mx-auto mt-12 max-w-lg rounded-lg border border-slate-200 bg-white p-6 text-center shadow-sm">
+              <h2 className="text-lg font-semibold text-slate-900">Welcome to Entity Rationalization Studio</h2>
+              <p className="mt-2 text-sm text-slate-600">
+                All data stays strictly in your browser&apos;s IndexedDB. Load the fictional{' '}
+                <strong>GLOBAL HORIZON GROUP</strong> demo (15 entities across HK, SG, AU, UK, CN, US) or create a blank group.
+              </p>
+              <div className="mt-5 flex justify-center gap-3">
+                <button
+                  onClick={handleLoadDemo}
+                  className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+                >
+                  Load GLOBAL HORIZON Demo
+                </button>
+                <button
+                  onClick={handleCreateUserGroup}
+                  className="rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Create Blank Group
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* OVERVIEW TAB */}
+              {tab === 'overview' && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <div className="text-xs font-medium text-slate-500">Legal Entities</div>
+                      <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{groupEntities.length}</div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <div className="text-xs font-medium text-slate-500">Jurisdictions</div>
+                      <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">{jurisdictions.length}</div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <div className="text-xs font-medium text-slate-500">Dormant Entities</div>
+                      <div className="mt-1 text-2xl font-bold tabular-nums text-amber-700">{dormantCount}</div>
+                    </div>
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <div className="text-xs font-medium text-slate-500">Est. Annual Compliance Cost</div>
+                      <div className="mt-1 text-2xl font-bold tabular-nums text-slate-900">
+                        USD {totalCompliance.toLocaleString()}
+                      </div>
+                    </div>
+                  </div>
+
+                  {ownershipAnalysis.warnings.length > 0 && (
+                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-4">
+                      <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                        <AlertTriangle className="h-4 w-4" /> Ownership Validation Warnings ({ownershipAnalysis.warnings.length})
+                      </div>
+                      <ul className="mt-2 list-disc pl-5 text-xs text-amber-800">
+                        {ownershipAnalysis.warnings.map((w, i) => (
+                          <li key={i}>
+                            <strong>[{w.code}]</strong> {w.message}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-4">
+                    <h2 className="text-sm font-semibold text-slate-900">Indirect Ownership Trace (Top Paths)</h2>
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 text-slate-500">
+                          <tr>
+                            <th className="py-2 pr-3">Ultimate / Ancestor</th>
+                            <th className="py-2 pr-3">Subsidiary</th>
+                            <th className="py-2 pr-3 text-right">Effective %</th>
+                            <th className="py-2">Traceable Path</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {ownershipAnalysis.results
+                            .filter((r) => r.paths.some((p) => p.nodeIds.length > 2))
+                            .slice(0, 12)
+                            .map((r) => (
+                              <tr key={`${r.fromEntityId}-${r.toEntityId}`}>
+                                <td className="py-2 pr-3 font-medium">{entityName(r.fromEntityId)}</td>
+                                <td className="py-2 pr-3">{entityName(r.toEntityId)}</td>
+                                <td className="py-2 pr-3 text-right font-semibold tabular-nums">
+                                  {r.effectiveEconomicPct}%
+                                </td>
+                                <td className="py-2 text-slate-600">
+                                  {r.paths.map((p) => p.nodeIds.map(entityName).join(' → ')).join(' | ')}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* GROUP STRUCTURE STUDIO TAB */}
+              {tab === 'structure' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(['ownership', 'flows', 'risk'] as ChartMode[]).map((m) => (
+                        <button
+                          key={m}
+                          onClick={() => setChartMode(m)}
+                          className={`rounded px-2.5 py-1 text-xs font-medium ${
+                            chartMode === m
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {m === 'ownership' ? 'Ownership' : m === 'flows' ? 'Operational Flows' : 'Tax Risk Flags'}
+                        </button>
+                      ))}
+                      <input
+                        type="text"
+                        placeholder="Search entity…"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className="ml-2 rounded border border-slate-300 px-2 py-1 text-xs"
+                      />
+                      <select
+                        value={jurisdictionFilter}
+                        onChange={(e) => setJurisdictionFilter(e.target.value)}
+                        className="rounded border border-slate-300 px-2 py-1 text-xs"
+                      >
+                        <option value="ALL">All Jurisdictions</option>
+                        {jurisdictions.map((j) => (
+                          <option key={j} value={j}>{j}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={connectSourceId ?? ''}
+                        onChange={(e) => setConnectSourceId(e.target.value || null)}
+                        className="rounded border border-slate-300 px-2 py-1 text-xs"
+                      >
+                        <option value="">Tap-to-Connect: Select Source…</option>
+                        {groupEntities.map((e) => (
+                          <option key={e.id} value={e.id}>{e.legalName}</option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={handleSaveLayout}
+                        className="rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
+                      >
+                        Save Layout
+                      </button>
+                    </div>
+                  </div>
+                  <div className="h-[580px] w-full overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    <ReactFlow
+                      nodes={rfNodes}
+                      edges={rfEdges}
+                      onNodeDragStop={handleNodeDragStop}
+                      onConnect={handleConnect}
+                      onNodeClick={handleNodeClick}
+                      fitView
+                    >
+                      <Background />
+                      <Controls />
+                      <MiniMap />
+                    </ReactFlow>
+                  </div>
+                </div>
+              )}
+
+              {/* ENTITIES TAB */}
+              {tab === 'entities' && (
+                <div className="space-y-4">
+                  <form
+                    onSubmit={handleAddEntity}
+                    className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-4"
+                  >
+                    <input
+                      required
+                      placeholder="Legal entity name"
+                      value={newEntityName}
+                      onChange={(e) => setNewEntityName(e.target.value)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs sm:col-span-2"
+                    />
+                    <input
+                      required
+                      placeholder="Jurisdiction (e.g. HK, SG)"
+                      value={newEntityJur}
+                      onChange={(e) => setNewEntityJur(e.target.value)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <select
+                      value={newEntityClass}
+                      onChange={(e) => setNewEntityClass(e.target.value as EntityClassification)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    >
+                      {CLASSIFICATIONS.map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={newEntityStatus}
+                      onChange={(e) => setNewEntityStatus(e.target.value as EntityStatus)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    >
+                      {STATUS_OPTIONS.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      placeholder="Headcount"
+                      value={newEntityHeadcount}
+                      onChange={(e) => setNewEntityHeadcount(Number(e.target.value))}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Revenue (USD)"
+                      value={newEntityRevenue}
+                      onChange={(e) => setNewEntityRevenue(Number(e.target.value))}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Compliance Cost (USD)"
+                      value={newEntityCompliance}
+                      onChange={(e) => setNewEntityCompliance(Number(e.target.value))}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:col-span-4"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Entity
+                    </button>
+                  </form>
+
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="px-3 py-2">Legal Name</th>
+                          <th className="px-3 py-2">Jur.</th>
+                          <th className="px-3 py-2">Classification</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2 text-right">Emp.</th>
+                          <th className="px-3 py-2 text-right">Revenue</th>
+                          <th className="px-3 py-2 text-right">Compliance</th>
+                          <th className="px-3 py-2"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {groupEntities.map((e) => (
+                          <tr key={e.id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2 font-medium">{e.legalName}</td>
+                            <td className="px-3 py-2">{e.jurisdiction}</td>
+                            <td className="px-3 py-2">{e.classification}</td>
+                            <td className="px-3 py-2">{e.status}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">{e.headcount}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {e.annualRevenue.currency} {e.annualRevenue.amount.toLocaleString()}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {e.complianceCost.currency} {e.complianceCost.amount.toLocaleString()}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                onClick={() => handleDeleteEntity(e.id)}
+                                className="text-red-600 hover:text-red-800"
+                                title="Delete entity"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* RELATIONSHIPS TAB */}
+              {tab === 'relationships' && (
+                <div className="space-y-4">
+                  <form
+                    onSubmit={handleAddRelationship}
+                    className="grid grid-cols-1 gap-2 rounded-lg border border-slate-200 bg-white p-4 sm:grid-cols-3"
+                  >
+                    <select
+                      required
+                      value={relSource}
+                      onChange={(e) => setRelSource(e.target.value)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Source Entity…</option>
+                      {groupEntities.map((e) => (
+                        <option key={e.id} value={e.id}>{e.legalName}</option>
+                      ))}
+                    </select>
+                    <select
+                      required
+                      value={relTarget}
+                      onChange={(e) => setRelTarget(e.target.value)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    >
+                      <option value="">Destination Entity…</option>
+                      {groupEntities.map((e) => (
+                        <option key={e.id} value={e.id}>{e.legalName}</option>
+                      ))}
+                    </select>
+                    <select
+                      value={relType}
+                      onChange={(e) => setRelType(e.target.value as RelationshipType)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    >
+                      {REL_TYPES.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                    {relType === 'Ownership' ? (
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        step="0.01"
+                        placeholder="Ownership %"
+                        value={relPct}
+                        onChange={(e) => setRelPct(Number(e.target.value))}
+                        className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                    ) : (
+                      <>
+                        <input
+                          type="number"
+                          placeholder="Annual Amount"
+                          value={relAmount}
+                          onChange={(e) => setRelAmount(Number(e.target.value))}
+                          className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                        />
+                        <input
+                          placeholder="Currency (USD)"
+                          value={relCurrency}
+                          onChange={(e) => setRelCurrency(e.target.value)}
+                          className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                        />
+                      </>
+                    )}
+                    <input
+                      placeholder="Description / notes"
+                      value={relDesc}
+                      onChange={(e) => setRelDesc(e.target.value)}
+                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      className="inline-flex items-center justify-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:col-span-3"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Relationship
+                    </button>
+                  </form>
+
+                  <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
+                        <tr>
+                          <th className="px-3 py-2">From</th>
+                          <th className="px-3 py-2">To</th>
+                          <th className="px-3 py-2">Type</th>
+                          <th className="px-3 py-2 text-right">Value</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2"></th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {groupRelationships.map((r) => (
+                          <tr key={r.id} className="hover:bg-slate-50">
+                            <td className="px-3 py-2 font-medium">{entityName(r.sourceEntityId)}</td>
+                            <td className="px-3 py-2">{entityName(r.targetEntityId)}</td>
+                            <td className="px-3 py-2">{r.type}</td>
+                            <td className="px-3 py-2 text-right tabular-nums">
+                              {r.type === 'Ownership'
+                                ? `${r.ownershipPct ?? '?'}%`
+                                : `${r.currency ?? 'USD'} ${(r.annualAmount ?? r.amount ?? 0).toLocaleString()}`}
+                            </td>
+                            <td className="px-3 py-2">{r.verificationStatus}</td>
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                onClick={async () => {
+                                  await studioDb.deleteRelationship(r.id);
+                                  setRelationships((prev) => prev.filter((x) => x.id !== r.id));
+                                }}
+                                className="text-red-600 hover:text-red-800"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* REPORTS TAB */}
+              {tab === 'reports' && activeScenario && (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="rounded-lg border border-slate-200 bg-white p-5">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel Workbook (.xlsx)
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Exports Group Summary, Entity Register, Direct Ownership, Indirect Ownership, Intercompany Flows, and Data Validation sheets.
+                    </p>
+                    <button
+                      onClick={() => exportStudioWorkbook(activeGroup, activeScenario, groupEntities, groupRelationships)}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export Excel Workbook
+                    </button>
+                  </div>
+
+                  <div className="rounded-lg border border-slate-200 bg-white p-5">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <FileText className="h-4 w-4 text-red-600" /> PDF Summary Report (.pdf)
+                    </div>
+                    <p className="mt-1 text-xs text-slate-600">
+                      Exports a landscape PDF containing the entity register, relationship schedule, and ownership validation warnings.
+                    </p>
+                    <button
+                      onClick={() => exportStudioPdf(activeGroup, activeScenario, groupEntities, groupRelationships)}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export PDF Report
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* SETTINGS TAB */}
+              {tab === 'settings' && (
+                <div className="max-w-2xl space-y-4">
+                  <div className="rounded-lg border border-slate-200 bg-white p-4">
+                    <h2 className="text-sm font-semibold text-slate-900">Local-First Privacy Notice</h2>
+                    <p className="mt-1 text-xs text-slate-600">
+                      All data is stored exclusively in this browser&apos;s IndexedDB (<code>ers-local-db</code>). No external databases, AI APIs, or cloud uploads are used in this MVP. Clearing browser data removes local records unless backed up.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={handleExportJson}
+                      className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Export JSON Backup
+                    </button>
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" /> Restore JSON Backup
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json"
+                      onChange={handleImportJson}
+                      className="hidden"
+                    />
+                    <button
+                      onClick={handleClearAll}
+                      className="inline-flex items-center gap-1.5 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Delete All Local Data
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav className="fixed bottom-0 left-0 right-0 z-20 flex items-center justify-around border-t border-slate-200 bg-white py-2 md:hidden">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setTab(item.id)}
+              className={`flex flex-col items-center gap-0.5 text-[10px] ${
+                active ? 'font-semibold text-sky-700' : 'text-slate-500'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {item.label.split(' ')[0]}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+};
