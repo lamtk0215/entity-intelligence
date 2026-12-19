@@ -29,6 +29,7 @@ import { studioDb } from '../db/indexedDb';
 import { createGlobalHorizonDemo, DEMO_GROUP_ID, DEMO_LABEL } from '../data/demoGlobalHorizon';
 import { analyzeOwnership } from '../engine/ownership';
 import { exportStudioPdf, exportStudioWorkbook } from '../engine/exporters';
+import { ImportPanel } from './ImportPanel';
 import type {
   EntityClassification,
   EntityStatus,
@@ -41,7 +42,7 @@ import type {
   StudioScenario,
 } from '../types';
 
-type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'reports' | 'settings';
+type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'reports' | 'settings';
 type ChartMode = 'ownership' | 'flows' | 'risk';
 
 const CLASSIFICATIONS: EntityClassification[] = [
@@ -460,6 +461,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
     { id: 'structure', label: 'Group Structure', icon: GitFork },
     { id: 'entities', label: 'Entities', icon: Building2 },
     { id: 'relationships', label: 'Relationships', icon: Link2 },
+    { id: 'import', label: 'Import', icon: Upload },
     { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -964,6 +966,23 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                     </table>
                   </div>
                 </div>
+              )}
+
+              {/* IMPORT TAB */}
+              {tab === 'import' && activeScenario && (
+                <ImportPanel
+                  groupId={activeGroup.id}
+                  scenarioId={activeScenario.id}
+                  isDemo={activeGroup.isDemo}
+                  onPublish={async (newEnts, newRels) => {
+                    for (const ent of newEnts) await studioDb.saveEntity(ent);
+                    for (const rel of newRels) await studioDb.saveRelationship(rel);
+                    setEntities((prev) => [...prev, ...newEnts]);
+                    setRelationships((prev) => [...prev, ...newRels]);
+                    setStatusMsg(`Imported ${newEnts.length} entities and ${newRels.length} relationships.`);
+                    setTab('structure');
+                  }}
+                />
               )}
 
               {/* REPORTS TAB */}
