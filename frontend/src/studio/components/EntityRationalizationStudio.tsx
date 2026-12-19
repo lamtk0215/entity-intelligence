@@ -22,6 +22,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -30,6 +31,7 @@ import { createGlobalHorizonDemo, DEMO_GROUP_ID, DEMO_LABEL } from '../data/demo
 import { analyzeOwnership } from '../engine/ownership';
 import { exportStudioPdf, exportStudioWorkbook } from '../engine/exporters';
 import { ImportPanel } from './ImportPanel';
+import { TaxIntelligencePanel } from './TaxIntelligencePanel';
 import type {
   EntityClassification,
   EntityStatus,
@@ -42,7 +44,7 @@ import type {
   StudioScenario,
 } from '../types';
 
-type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'reports' | 'settings';
+type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'tax' | 'reports' | 'settings';
 type ChartMode = 'ownership' | 'flows' | 'risk';
 
 const CLASSIFICATIONS: EntityClassification[] = [
@@ -462,6 +464,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
     { id: 'entities', label: 'Entities', icon: Building2 },
     { id: 'relationships', label: 'Relationships', icon: Link2 },
     { id: 'import', label: 'Import', icon: Upload },
+    { id: 'tax', label: 'Tax Intelligence', icon: ShieldAlert },
     { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -982,6 +985,14 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                     setStatusMsg(`Imported ${newEnts.length} entities and ${newRels.length} relationships.`);
                     setTab('structure');
                   }}
+                />
+              )}
+
+              {/* TAX INTELLIGENCE TAB */}
+              {tab === 'tax' && (
+                <TaxIntelligencePanel
+                  entities={groupEntities}
+                  relationships={groupRelationships}
                 />
               )}
 
