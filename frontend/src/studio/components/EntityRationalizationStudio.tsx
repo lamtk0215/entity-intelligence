@@ -13,6 +13,7 @@ import '@xyflow/react/dist/style.css';
 import {
   AlertTriangle,
   Building2,
+  CheckSquare,
   Download,
   FileSpreadsheet,
   FileText,
@@ -34,6 +35,7 @@ import { exportStudioPdf, exportStudioWorkbook } from '../engine/exporters';
 import { ImportPanel } from './ImportPanel';
 import { TaxIntelligencePanel } from './TaxIntelligencePanel';
 import { RationalizationPanel } from './RationalizationPanel';
+import { ImplementationPanel } from './ImplementationPanel';
 import type {
   EntityClassification,
   EntityStatus,
@@ -46,7 +48,7 @@ import type {
   StudioScenario,
 } from '../types';
 
-type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'tax' | 'rationalize' | 'reports' | 'settings';
+type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'tax' | 'rationalize' | 'implementation' | 'reports' | 'settings';
 type ChartMode = 'ownership' | 'flows' | 'risk';
 
 const CLASSIFICATIONS: EntityClassification[] = [
@@ -468,6 +470,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
     { id: 'import', label: 'Import', icon: Upload },
     { id: 'tax', label: 'Tax Intelligence', icon: ShieldAlert },
     { id: 'rationalize', label: 'Rationalization', icon: SlidersHorizontal },
+    { id: 'implementation', label: 'Implementation', icon: CheckSquare },
     { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -1041,6 +1044,11 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                     setStatusMsg(`Forked isolated scenario: ${name}`);
                   }}
                 />
+              )}
+
+              {/* IMPLEMENTATION PLANNER TAB */}
+              {tab === 'implementation' && (
+                <ImplementationPanel entities={groupEntities} />
               )}
 
               {/* REPORTS TAB */}

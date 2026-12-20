@@ -3,6 +3,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import type { StudioEntity, StudioGroup, StudioRelationship, StudioScenario } from '../types';
 import { analyzeOwnership } from './ownership';
+import { buildWhtScreeningRows, NOT_VERIFIED_LABEL, screenTaxRisks } from './taxIntelligence';
+import { assessRationalization } from './rationalization';
 
 export function exportStudioWorkbook(
   group: StudioGroup,
@@ -89,7 +91,83 @@ export function exportStudioWorkbook(
     }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(flowRows), 'Intercompany Flows');
 
-  // 6. Data Validation & Warnings
+  // 6. Operational Data
+  const opsRows = entities.map((e) => ({
+    ID: e.id,
+    'Legal Name': e.legalName,
+    Jurisdiction: e.jurisdiction,
+    Headcount: e.headcount,
+    Revenue: `${e.annualRevenue.currency} ${e.annualRevenue.amount}`,
+    Expenses: `${e.annualExpenses.currency} ${e.annualExpenses.amount}`,
+    Assets: `${e.totalAssets.currency} ${e.totalAssets.amount}`,
+    'Compliance Cost': `${e.complianceCost.currency} ${e.complianceCost.amount}`,
+  }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(opsRows), 'Operational Data');
+
+  // 7. IP Register
+  const ipRows = entities
+    .filter((e) => e.classification === 'Intellectual Property Holding' || Boolean(e.ipOwnership))
+    .map((e) => ({
+      'Legal Name': e.legalName,
+      Jurisdiction: e.jurisdiction,
+      'IP Ownership': e.ipOwnership ?? 'Not specified',
+      Headcount: e.headcount,
+      Status: NOT_VERIFIED_LABEL,
+    }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(ipRows.length ? ipRows : [{ Note: 'No IP-holding entities flagged.' }]),
+    'IP Register'
+  );
+
+  // 8. WHT & Treaty
+  const whtRows = buildWhtScreeningRows(entities, relationships).map((w) => ({
+    Payer: w.payerName,
+    'Payer Jur.': w.payerJurisdiction,
+    Recipient: w.recipientName,
+    'Recipient Jur.': w.recipientJurisdiction,
+    Type: w.paymentType,
+    'Gross Amount': w.grossAmount,
+    Currency: w.currency,
+    'Domestic Rate': w.domesticRateStatus,
+    'Treaty Rate': w.treatyRateStatus,
+    Eligibility: w.eligibilityStatus,
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(whtRows.length ? whtRows : [{ Note: 'No WHT-relevant flows.' }]),
+    'WHT & Treaty'
+  );
+
+  // 9. Risk Register
+  const riskRows = screenTaxRisks(entities, relationships).map((f) => ({
+    Severity: f.severity,
+    Category: f.category,
+    Entity: f.entityName,
+    Jurisdiction: f.jurisdiction,
+    Summary: f.summary,
+    Status: f.ruleStatus,
+    Disclaimer: f.disclaimer,
+  }));
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.json_to_sheet(riskRows.length ? riskRows : [{ Note: 'No risk triggers detected.' }]),
+    'Risk Register'
+  );
+
+  // 10. Rationalization Assessment
+  const ratRows = assessRationalization(entities, relationships).map((a) => ({
+    Entity: a.entityName,
+    Jurisdiction: a.jurisdiction,
+    'Inefficiency Score': a.inefficiencyScore,
+    'Feasibility Score': a.feasibilityScore,
+    Recommendation: a.recommendation,
+    Rationale: a.rationale,
+    'Missing Data': a.missingData.join('; '),
+  }));
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ratRows), 'Rationalization');
+
+  // 11. Data Validation & Warnings
   const warnRows = analysis.warnings.map((w) => ({
     Code: w.code,
     Message: w.message,
@@ -99,6 +177,19 @@ export function exportStudioWorkbook(
     wb,
     XLSX.utils.json_to_sheet(warnRows.length ? warnRows : [{ Code: 'OK', Message: 'No ownership validation warnings detected.' }]),
     'Data Validation'
+  );
+
+  // 12. Assumptions
+  XLSX.utils.book_append_sheet(
+    wb,
+    XLSX.utils.aoa_to_sheet([
+      ['Assumption / Limitation'],
+      ['Local-first MVP workbook generated in the browser without external AI APIs or cloud databases.'],
+      ['Unverified tax rates and treaty eligibility are explicitly marked NOT VERIFIED — PROFESSIONAL RESEARCH REQUIRED.'],
+      ['Pillar Two threshold screening is preliminary only and NOT a full GloBE calculation.'],
+      ['Exit tax and restructuring feasibility scores are investigation triggers, not automated legal recommendations.'],
+    ]),
+    'Assumptions'
   );
 
   const safeName = group.name.replace(/[^a-z0-9]+/gi, '_').toLowerCase();
