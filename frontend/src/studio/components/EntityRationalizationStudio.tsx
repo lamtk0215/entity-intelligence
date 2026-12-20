@@ -1085,32 +1085,44 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                         <option key={s} value={s}>{s}</option>
                       ))}
                     </select>
-                    <input
-                      type="number"
-                      placeholder="Headcount"
-                      value={newEntityHeadcount}
-                      onChange={(e) => setNewEntityHeadcount(Number(e.target.value))}
-                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Revenue (USD)"
-                      value={newEntityRevenue}
-                      onChange={(e) => setNewEntityRevenue(Number(e.target.value))}
-                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
-                    <input
-                      type="number"
-                      placeholder="Compliance Cost (USD)"
-                      value={newEntityCompliance}
-                      onChange={(e) => setNewEntityCompliance(Number(e.target.value))}
-                      className="rounded border border-slate-300 px-2.5 py-1.5 text-xs"
-                    />
+                    <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
+                      {lang === 'zh' ? '員工人數 (Headcount)' : 'Headcount'}
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="Headcount"
+                        value={newEntityHeadcount}
+                        onChange={(e) => setNewEntityHeadcount(Number(e.target.value))}
+                        className="rounded border border-slate-300 px-2.5 py-1.5 text-xs font-normal text-slate-900"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
+                      {lang === 'zh' ? `年收入 (Revenue · ${reportingCurrency})` : `Revenue (${reportingCurrency})`}
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder={`Revenue (${reportingCurrency})`}
+                        value={newEntityRevenue}
+                        onChange={(e) => setNewEntityRevenue(Number(e.target.value))}
+                        className="rounded border border-slate-300 px-2.5 py-1.5 text-xs font-normal text-slate-900"
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 text-[11px] font-medium text-slate-600">
+                      {lang === 'zh' ? `合規成本 (Compliance Cost · ${reportingCurrency})` : `Compliance Cost (${reportingCurrency})`}
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder={`Compliance Cost (${reportingCurrency})`}
+                        value={newEntityCompliance}
+                        onChange={(e) => setNewEntityCompliance(Number(e.target.value))}
+                        className="rounded border border-slate-300 px-2.5 py-1.5 text-xs font-normal text-slate-900"
+                      />
+                    </label>
                     <button
                       type="submit"
                       className="inline-flex items-center justify-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:col-span-4"
                     >
-                      <Plus className="h-3.5 w-3.5" /> Add Entity
+                      <Plus className="h-3.5 w-3.5" /> {lang === 'zh' ? '新增實體' : 'Add Entity'}
                     </button>
                   </form>
 
@@ -1403,11 +1415,104 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                           <tr key={r.id} className="hover:bg-slate-50">
                             <td className="px-3 py-2 font-medium">{entityName(r.sourceEntityId)}</td>
                             <td className="px-3 py-2">{entityName(r.targetEntityId)}</td>
-                            <td className="px-3 py-2">{r.type}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {r.type === 'Ownership'
-                                ? `${r.ownershipPct ?? '?'}%`
-                                : `${r.currency ?? 'USD'} ${(r.annualAmount ?? r.amount ?? 0).toLocaleString()}`}
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <select
+                                value={r.type}
+                                aria-label={lang === 'zh' ? '編輯關係類型' : 'Edit relationship type'}
+                                onChange={async (ev) => {
+                                  const nextType = ev.target.value as RelationshipType;
+                                  const updated: StudioRelationship = {
+                                    ...r,
+                                    type: nextType,
+                                    verificationStatus: 'User entered',
+                                    lastUpdated: new Date().toISOString(),
+                                  };
+                                  await studioDb.saveRelationship(updated);
+                                  setRelationships((prev) => prev.map((x) => (x.id === r.id ? updated : x)));
+                                  setStatusMsg(
+                                    lang === 'zh'
+                                      ? '已更新關係 — 總覽 (Overview) 已同步，請記得檢查「集團架構圖 (Group Chart)」。'
+                                      : 'Relationship updated — Overview is synced. Please review the Group Chart.'
+                                  );
+                                }}
+                                className="rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs focus:border-sky-500 focus:outline-none"
+                              >
+                                {REL_TYPES.map((rt) => (
+                                  <option key={rt} value={rt}>{rt}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                              {r.type === 'Ownership' ? (
+                                <div className="inline-flex items-center justify-end gap-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={100}
+                                    step={0.1}
+                                    aria-label={lang === 'zh' ? '編輯持股比例' : 'Edit ownership percentage'}
+                                    defaultValue={r.ownershipPct ?? 0}
+                                    key={`${r.id}-pct-${r.ownershipPct ?? 0}`}
+                                    onBlur={async (ev) => {
+                                      const next = Math.min(100, Math.max(0, Number(ev.target.value) || 0));
+                                      if (next === (r.ownershipPct ?? 0)) return;
+                                      const updated: StudioRelationship = {
+                                        ...r,
+                                        ownershipPct: next,
+                                        votingPct: next,
+                                        verificationStatus: 'User entered',
+                                        lastUpdated: new Date().toISOString(),
+                                      };
+                                      await studioDb.saveRelationship(updated);
+                                      setRelationships((prev) => prev.map((x) => (x.id === r.id ? updated : x)));
+                                      setStatusMsg(
+                                        lang === 'zh'
+                                          ? `已更新持股比例為 ${next}% — 總覽已同步，請記得檢查「集團架構圖」。`
+                                          : `Ownership updated to ${next}% — Overview is synced. Please review the Group Chart.`
+                                      );
+                                    }}
+                                    onKeyDown={(ev) => {
+                                      if (ev.key === 'Enter') (ev.currentTarget as HTMLInputElement).blur();
+                                    }}
+                                    className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                  />
+                                  <span className="text-[11px] text-slate-500">%</span>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center justify-end gap-1">
+                                  <span className="text-[11px] text-slate-500">{r.currency ?? 'USD'}</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    step={1000}
+                                    aria-label={lang === 'zh' ? '編輯金額' : 'Edit amount'}
+                                    defaultValue={r.annualAmount ?? r.amount ?? 0}
+                                    key={`${r.id}-amt-${r.annualAmount ?? r.amount ?? 0}`}
+                                    onBlur={async (ev) => {
+                                      const next = Math.max(0, Number(ev.target.value) || 0);
+                                      if (next === (r.annualAmount ?? r.amount ?? 0)) return;
+                                      const updated: StudioRelationship = {
+                                        ...r,
+                                        amount: next,
+                                        annualAmount: next,
+                                        verificationStatus: 'User entered',
+                                        lastUpdated: new Date().toISOString(),
+                                      };
+                                      await studioDb.saveRelationship(updated);
+                                      setRelationships((prev) => prev.map((x) => (x.id === r.id ? updated : x)));
+                                      setStatusMsg(
+                                        lang === 'zh'
+                                          ? `已更新關係金額為 ${r.currency ?? 'USD'} ${next.toLocaleString()} — 總覽已同步，請記得檢查「集團架構圖」。`
+                                          : `Amount updated to ${r.currency ?? 'USD'} ${next.toLocaleString()} — Overview is synced. Please review the Group Chart.`
+                                      );
+                                    }}
+                                    onKeyDown={(ev) => {
+                                      if (ev.key === 'Enter') (ev.currentTarget as HTMLInputElement).blur();
+                                    }}
+                                    className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                  />
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-2">{r.verificationStatus}</td>
                             <td className="px-3 py-2 text-right">
