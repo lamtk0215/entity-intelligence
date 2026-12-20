@@ -737,11 +737,11 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                         ))}
                       </select>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
                       <select
                         value={connectSourceId ?? ''}
                         onChange={(e) => setConnectSourceId(e.target.value || null)}
-                        className="rounded border border-slate-300 px-2 py-1 text-xs"
+                        className="min-w-0 max-w-full flex-1 rounded border border-slate-300 px-2 py-1 text-xs sm:flex-none"
                       >
                         <option value="">Tap-to-Connect: Select Source…</option>
                         {groupEntities.map((e) => (
@@ -751,7 +751,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                       <select
                         value={activeScenario?.id ?? ''}
                         onChange={(e) => setActiveScenarioId(e.target.value)}
-                        className="rounded border border-slate-300 px-2 py-1 text-xs font-medium"
+                        className="min-w-0 max-w-full flex-1 rounded border border-slate-300 px-2 py-1 text-xs font-medium sm:flex-none"
                         title="Switch saved version"
                       >
                         {scenarios
@@ -764,7 +764,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                       </select>
                       <button
                         onClick={handleSaveLayout}
-                        className="rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
+                        className="shrink-0 whitespace-nowrap rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
                       >
                         Save Layout
                       </button>
@@ -1066,21 +1066,25 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                     <table className="w-full text-left text-xs">
                       <thead className="border-b border-slate-200 bg-slate-50 text-slate-600">
                         <tr>
-                          <th className="px-3 py-2">Legal Name</th>
-                          <th className="px-3 py-2">Jur.</th>
-                          <th className="px-3 py-2">Classification</th>
-                          <th className="px-3 py-2">Status</th>
-                          <th className="px-3 py-2 text-right">Emp.</th>
-                          <th className="px-3 py-2 text-right">Revenue</th>
-                          <th className="px-3 py-2 text-right">Compliance</th>
+                          <th className="sticky left-0 z-20 min-w-[140px] max-w-[180px] border-r border-slate-200 bg-slate-50 px-3 py-2 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]">
+                            {lang === 'zh' ? '公司名稱' : 'Legal Name'}
+                          </th>
+                          <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '地區' : 'Jur.'}</th>
+                          <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '類別' : 'Classification'}</th>
+                          <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '狀態' : 'Status'}</th>
+                          <th className="px-3 py-2 text-right whitespace-nowrap">{lang === 'zh' ? '人數' : 'Emp.'}</th>
+                          <th className="px-3 py-2 text-right whitespace-nowrap">{lang === 'zh' ? '收入' : 'Revenue'}</th>
+                          <th className="px-3 py-2 text-right whitespace-nowrap">{lang === 'zh' ? '合規成本' : 'Compliance'}</th>
                           <th className="px-3 py-2"></th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {groupEntities.map((e) => (
-                          <tr key={e.id} className="hover:bg-slate-50">
-                            <td className="px-3 py-2 font-medium">{e.legalName}</td>
-                            <td className="px-3 py-2">{e.jurisdiction}</td>
+                          <tr key={e.id} className="group hover:bg-slate-50">
+                            <td className="sticky left-0 z-10 min-w-[140px] max-w-[180px] border-r border-slate-200 bg-white px-3 py-2 font-medium shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)] group-hover:bg-slate-50">
+                              {e.legalName}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">{e.jurisdiction}</td>
                             <td className="px-3 py-2">{e.classification}</td>
                             <td className="px-3 py-2">{e.status}</td>
                             <td className="px-3 py-2 text-right tabular-nums">{e.headcount}</td>
