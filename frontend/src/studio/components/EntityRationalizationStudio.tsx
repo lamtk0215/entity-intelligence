@@ -1091,8 +1091,41 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                             <td className="px-3 py-2 text-right tabular-nums">
                               {e.annualRevenue.currency} {e.annualRevenue.amount.toLocaleString()}
                             </td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {e.complianceCost.currency} {e.complianceCost.amount.toLocaleString()}
+                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <span className="text-[11px] text-slate-500">{e.complianceCost.currency}</span>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={500}
+                                  aria-label={lang === 'zh' ? '編輯合規成本' : 'Edit compliance cost'}
+                                  defaultValue={e.complianceCost.amount}
+                                  key={`${e.id}-${e.complianceCost.amount}`}
+                                  onBlur={async (ev) => {
+                                    const next = Math.max(0, Number(ev.target.value) || 0);
+                                    if (next === e.complianceCost.amount) return;
+                                    const updated: StudioEntity = {
+                                      ...e,
+                                      complianceCost: { ...e.complianceCost, amount: next },
+                                      verificationStatus: 'User entered',
+                                      lastUpdated: new Date().toISOString(),
+                                    };
+                                    await studioDb.saveEntity(updated);
+                                    setEntities((prev) => prev.map((x) => (x.id === e.id ? updated : x)));
+                                    setStatusMsg(
+                                      lang === 'zh'
+                                        ? `已更新「${e.legalName}」合規成本為 ${updated.complianceCost.currency} ${next.toLocaleString()}。`
+                                        : `Updated compliance cost for ${e.legalName} to ${updated.complianceCost.currency} ${next.toLocaleString()}.`
+                                    );
+                                  }}
+                                  onKeyDown={(ev) => {
+                                    if (ev.key === 'Enter') {
+                                      (ev.currentTarget as HTMLInputElement).blur();
+                                    }
+                                  }}
+                                  className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                />
+                              </div>
                             </td>
                             <td className="px-3 py-2 text-right">
                               <button
