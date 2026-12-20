@@ -40,6 +40,15 @@ import { TaxIntelligencePanel } from './TaxIntelligencePanel';
 import { RationalizationPanel } from './RationalizationPanel';
 import { ImplementationPanel } from './ImplementationPanel';
 import { loadStudioLang, saveStudioLang, STUDIO_I18N, type StudioLang } from '../i18n';
+import {
+  convertCurrency,
+  FALLBACK_FX_RATES,
+  fetchLiveFxRates,
+  loadReportingCurrency,
+  saveReportingCurrency,
+  SUPPORTED_CURRENCIES,
+  type FxRateSnapshot,
+} from '../engine/fxRates';
 import type {
   EntityClassification,
   EntityStatus,
@@ -98,6 +107,26 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
     setLang(next);
     saveStudioLang(next);
   };
+  const [reportingCurrency, setReportingCurrency] = useState<string>(() => loadReportingCurrency());
+  const [fxSnapshot, setFxSnapshot] = useState<FxRateSnapshot>({
+    base: 'USD',
+    rates: { ...FALLBACK_FX_RATES },
+    source: 'fallback',
+    updatedAt: '',
+  });
+  const handleChangeReportingCurrency = (next: string) => {
+    setReportingCurrency(next);
+    saveReportingCurrency(next);
+  };
+  useEffect(() => {
+    let active = true;
+    fetchLiveFxRates().then((snap) => {
+      if (active) setFxSnapshot(snap);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [chartMode, setChartMode] = useState<ChartMode>('ownership');
   const [groups, setGroups] = useState<StudioGroup[]>([]);
   const [scenarios, setScenarios] = useState<StudioScenario[]>([]);
@@ -562,6 +591,29 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                 繁中
               </button>
             </div>
+            <div className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs">
+              <span className="text-[11px] text-slate-500">{lang === 'zh' ? '報表幣種' : 'Rpt'}</span>
+              <select
+                value={reportingCurrency}
+                onChange={(e) => handleChangeReportingCurrency(e.target.value)}
+                className="bg-transparent font-medium text-slate-800 focus:outline-none"
+                title={`FX: ${fxSnapshot.source === 'live' ? 'Live market rate' : 'Baseline fallback'}`}
+              >
+                {SUPPORTED_CURRENCIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportJson}
+              className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              title={lang === 'zh' ? '下載已修改版本 JSON' : 'Download modified version as JSON'}
+            >
+              <Download className="h-3.5 w-3.5" /> JSON
+            </button>
             {groups.length > 0 && (
               <select
                 value={activeGroup?.id ?? ''}
@@ -1114,9 +1166,92 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                             <td className="px-3 py-2 whitespace-nowrap">{e.jurisdiction}</td>
                             <td className="px-3 py-2">{e.classification}</td>
                             <td className="px-3 py-2">{e.status}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">{e.headcount}</td>
-                            <td className="px-3 py-2 text-right tabular-nums">
-                              {e.annualRevenue.currency} {e.annualRevenue.amount.toLocaleString()}
+                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                              <input
+                                type="number"
+                                min={0}
+                                aria-label={lang === 'zh' ? '編輯人數' : 'Edit headcount'}
+                                defaultValue={e.headcount}
+                                key={`${e.id}-hc-${e.headcount}`}
+                                onBlur={async (ev) => {
+                                  const next = Math.max(0, Math.round(Number(ev.target.value) || 0));
+                                  if (next === e.headcount) return;
+                                  const updated: StudioEntity = {
+                                    ...e,
+                                    headcount: next,
+                                    verificationStatus: 'User entered',
+                                    lastUpdated: new Date().toISOString(),
+                                  };
+                                  await studioDb.saveEntity(updated);
+                                  setEntities((prev) => prev.map((x) => (x.id === e.id ? updated : x)));
+                                }}
+                                onKeyDown={(ev) => {
+                                  if (ev.key === 'Enter') (ev.currentTarget as HTMLInputElement).blur();
+                                }}
+                                className="w-16 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                              <div className="inline-flex items-center justify-end gap-1">
+                                <select
+                                  value={e.annualRevenue.currency}
+                                  aria-label={lang === 'zh' ? '選擇幣種' : 'Select currency'}
+                                  onChange={async (ev) => {
+                                    const cur = ev.target.value;
+                                    const updated: StudioEntity = {
+                                      ...e,
+                                      annualRevenue: { ...e.annualRevenue, currency: cur },
+                                      complianceCost: { ...e.complianceCost, currency: cur },
+                                      verificationStatus: 'User entered',
+                                      lastUpdated: new Date().toISOString(),
+                                    };
+                                    await studioDb.saveEntity(updated);
+                                    setEntities((prev) => prev.map((x) => (x.id === e.id ? updated : x)));
+                                  }}
+                                  className="rounded border border-slate-200 bg-slate-50 px-1 py-0.5 text-[11px] text-slate-600 focus:border-sky-500 focus:outline-none"
+                                >
+                                  {SUPPORTED_CURRENCIES.map((c) => (
+                                    <option key={c} value={c}>{c}</option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step={1000}
+                                  aria-label={lang === 'zh' ? '編輯收入' : 'Edit revenue'}
+                                  defaultValue={e.annualRevenue.amount}
+                                  key={`${e.id}-rev-${e.annualRevenue.amount}`}
+                                  onBlur={async (ev) => {
+                                    const next = Math.max(0, Number(ev.target.value) || 0);
+                                    if (next === e.annualRevenue.amount) return;
+                                    const updated: StudioEntity = {
+                                      ...e,
+                                      annualRevenue: { ...e.annualRevenue, amount: next },
+                                      verificationStatus: 'User entered',
+                                      lastUpdated: new Date().toISOString(),
+                                    };
+                                    await studioDb.saveEntity(updated);
+                                    setEntities((prev) => prev.map((x) => (x.id === e.id ? updated : x)));
+                                  }}
+                                  onKeyDown={(ev) => {
+                                    if (ev.key === 'Enter') (ev.currentTarget as HTMLInputElement).blur();
+                                  }}
+                                  className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-right text-xs tabular-nums focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                                />
+                              </div>
+                              {e.annualRevenue.currency !== reportingCurrency && (
+                                <div className="mt-0.5 text-[10px] text-sky-700">
+                                  ≈ {reportingCurrency}{' '}
+                                  {Math.round(
+                                    convertCurrency(
+                                      e.annualRevenue.amount,
+                                      e.annualRevenue.currency,
+                                      reportingCurrency,
+                                      fxSnapshot.rates
+                                    )
+                                  ).toLocaleString()}
+                                </div>
+                              )}
                             </td>
                             <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                               <div className="inline-flex items-center justify-end gap-1">
