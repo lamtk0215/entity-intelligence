@@ -20,8 +20,10 @@ import {
   GitFork,
   LayoutDashboard,
   Link2,
+  Mic,
   Plus,
   RefreshCw,
+  Send,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
@@ -32,6 +34,7 @@ import { studioDb } from '../db/indexedDb';
 import { createGlobalHorizonDemo, DEMO_GROUP_ID, DEMO_LABEL } from '../data/demoGlobalHorizon';
 import { analyzeOwnership } from '../engine/ownership';
 import { exportStudioPdf, exportStudioWorkbook } from '../engine/exporters';
+import { parseGroupChartCommand, type ParsedChartCommand } from '../engine/commandParser';
 import { ImportPanel } from './ImportPanel';
 import { TaxIntelligencePanel } from './TaxIntelligencePanel';
 import { RationalizationPanel } from './RationalizationPanel';
@@ -102,6 +105,9 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
   const [search, setSearch] = useState('');
   const [jurisdictionFilter, setJurisdictionFilter] = useState('ALL');
   const [rfNodes, setRfNodes] = useState<Node[]>([]);
+  const [quickCmd, setQuickCmd] = useState('');
+  const [isListening, setIsListening] = useState(false);
+  const [pendingCmd, setPendingCmd] = useState<ParsedChartCommand | null>(null);
 
   // Simple entity form state
   const [newEntityName, setNewEntityName] = useState('');
@@ -252,7 +258,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
       .filter((r) => (chartMode === 'flows' ? r.type !== 'Ownership' : chartMode === 'ownership' ? r.type === 'Ownership' : true))
       .map((r) => ({
         id: r.id,
-        type: 'straight',
+        type: 'step',
         source: r.sourceEntityId,
         target: r.targetEntityId,
         label:
@@ -717,6 +723,20 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                           <option key={e.id} value={e.id}>{e.legalName}</option>
                         ))}
                       </select>
+                      <select
+                        value={activeScenario?.id ?? ''}
+                        onChange={(e) => setActiveScenarioId(e.target.value)}
+                        className="rounded border border-slate-300 px-2 py-1 text-xs font-medium"
+                        title="Switch saved version"
+                      >
+                        {scenarios
+                          .filter((s) => s.groupId === activeGroup.id)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                      </select>
                       <button
                         onClick={handleSaveLayout}
                         className="rounded bg-sky-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-sky-700"
@@ -725,10 +745,217 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                       </button>
                     </div>
                   </div>
+
+                  {/* Voice / Text Quick-Edit Bar */}
+                  <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const SR =
+                            (window as unknown as { SpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void }; webkitSpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void } }).SpeechRecognition ||
+                            (window as unknown as { webkitSpeechRecognition?: new () => { lang: string; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void } }).webkitSpeechRecognition;
+                          if (!SR) {
+                            setStatusMsg('此瀏覽器不支援語音輸入，請直接輸入文字。');
+                            return;
+                          }
+                          const rec = new SR();
+                          rec.lang = 'zh-HK';
+                          setIsListening(true);
+                          rec.onresult = (ev) => {
+                            const transcript = ev.results?.[0]?.[0]?.transcript ?? '';
+                            setQuickCmd(transcript);
+                            const parsed = parseGroupChartCommand(transcript, groupEntities);
+                            setPendingCmd(parsed);
+                          };
+                          rec.onend = () => setIsListening(false);
+                          rec.onerror = () => setIsListening(false);
+                          rec.start();
+                        }}
+                        className={`inline-flex items-center gap-1 rounded px-2.5 py-1.5 text-xs font-medium ${
+                          isListening ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
+                        }`}
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        {isListening ? 'Listening…' : '語音 / Voice'}
+                      </button>
+                      <input
+                        type="text"
+                        placeholder="例：在美國公司下開一間日本branch 與香港公司做trading business"
+                        value={quickCmd}
+                        onChange={(e) => setQuickCmd(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            setPendingCmd(parseGroupChartCommand(quickCmd, groupEntities));
+                          }
+                        }}
+                        className="min-w-[240px] flex-1 rounded border border-slate-300 px-2.5 py-1.5 text-xs"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPendingCmd(parseGroupChartCommand(quickCmd, groupEntities))}
+                        className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                      >
+                        <Send className="h-3.5 w-3.5" /> 預覽修改
+                      </button>
+                    </div>
+
+                    {pendingCmd && (
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-slate-800">
+                        <div>
+                          <div className="font-semibold text-sky-900">
+                            預覽新增：{pendingCmd.legalName} ({pendingCmd.jurisdiction} · {pendingCmd.classification})
+                          </div>
+                          <div className="text-[11px] text-slate-700">
+                            {pendingCmd.parentEntityName
+                              ? `母公司：${pendingCmd.parentEntityName} (100% Ownership)`
+                              : '未找到對應母公司（將新增為獨立實體）'}
+                            {pendingCmd.counterpartyEntityName
+                              ? ` · 交易對手：${pendingCmd.counterpartyEntityName} (${pendingCmd.flowType ?? 'Trade'})`
+                              : ''}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setPendingCmd(null)}
+                            className="rounded border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700 hover:bg-slate-50"
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!activeGroup || !activeScenario || !pendingCmd) return;
+                              const now = new Date().toISOString();
+                              const groupScenarios = scenarios.filter((s) => s.groupId === activeGroup.id);
+                              const nextVer = groupScenarios.length + 1;
+                              const newScenario: StudioScenario = {
+                                id: makeId('scn'),
+                                groupId: activeGroup.id,
+                                name: `v${nextVer} (${pendingCmd.jurisdiction} ${pendingCmd.classification})`,
+                                description: `Forked from ${activeScenario.name}: ${pendingCmd.rawText}`,
+                                isBaseline: false,
+                                createdAt: now,
+                                updatedAt: now,
+                              };
+                              const entIdMap = new Map<string, string>();
+                              const clonedEntities = groupEntities.map((e) => {
+                                const newId = makeId('ent');
+                                entIdMap.set(e.id, newId);
+                                return { ...e, id: newId, scenarioId: newScenario.id, lastUpdated: now };
+                              });
+                              const clonedRels = groupRelationships.map((r) => ({
+                                ...r,
+                                id: makeId('rel'),
+                                scenarioId: newScenario.id,
+                                sourceEntityId: entIdMap.get(r.sourceEntityId) ?? r.sourceEntityId,
+                                targetEntityId: entIdMap.get(r.targetEntityId) ?? r.targetEntityId,
+                                lastUpdated: now,
+                              }));
+
+                              const newEntId = makeId('ent');
+                              const newEnt: StudioEntity = {
+                                id: newEntId,
+                                groupId: activeGroup.id,
+                                scenarioId: newScenario.id,
+                                legalName: pendingCmd.legalName,
+                                jurisdiction: pendingCmd.jurisdiction,
+                                taxResidence: pendingCmd.jurisdiction,
+                                classification: pendingCmd.classification,
+                                businessActivity: pendingCmd.rawText,
+                                status: 'Proposed',
+                                headcount: 0,
+                                annualRevenue: { amount: 0, currency: 'USD', financialYear: 2026 },
+                                annualExpenses: { amount: 0, currency: 'USD', financialYear: 2026 },
+                                totalAssets: { amount: 0, currency: 'USD', financialYear: 2026 },
+                                complianceCost: { amount: 0, currency: 'USD', financialYear: 2026 },
+                                verificationStatus: 'AI extracted',
+                                isDemo: activeGroup.isDemo,
+                                lastUpdated: now,
+                              };
+
+                              const addedRels: StudioRelationship[] = [];
+                              if (pendingCmd.parentEntityId && entIdMap.has(pendingCmd.parentEntityId)) {
+                                addedRels.push({
+                                  id: makeId('rel'),
+                                  groupId: activeGroup.id,
+                                  scenarioId: newScenario.id,
+                                  sourceEntityId: entIdMap.get(pendingCmd.parentEntityId)!,
+                                  targetEntityId: newEntId,
+                                  type: 'Ownership',
+                                  ownershipPct: pendingCmd.ownershipPct,
+                                  votingPct: pendingCmd.ownershipPct,
+                                  financialYear: 2026,
+                                  verificationStatus: 'AI extracted',
+                                  isDemo: activeGroup.isDemo,
+                                  lastUpdated: now,
+                                });
+                              }
+                              if (pendingCmd.counterpartyEntityId && entIdMap.has(pendingCmd.counterpartyEntityId)) {
+                                addedRels.push({
+                                  id: makeId('rel'),
+                                  groupId: activeGroup.id,
+                                  scenarioId: newScenario.id,
+                                  sourceEntityId: newEntId,
+                                  targetEntityId: entIdMap.get(pendingCmd.counterpartyEntityId)!,
+                                  type: pendingCmd.flowType ?? 'Trade',
+                                  currency: 'USD',
+                                  financialYear: 2026,
+                                  description: pendingCmd.rawText,
+                                  verificationStatus: 'AI extracted',
+                                  isDemo: activeGroup.isDemo,
+                                  lastUpdated: now,
+                                });
+                              }
+
+                              // Copy layout and place new node under parent
+                              const oldLayout = layouts.find((l) => l.scenarioId === activeScenario.id);
+                              const newPositions: Record<string, { x: number; y: number }> = {};
+                              for (const [oldId, pos] of Object.entries(oldLayout?.positions ?? {})) {
+                                const mapped = entIdMap.get(oldId);
+                                if (mapped) newPositions[mapped] = { ...pos };
+                              }
+                              const parentMapped = pendingCmd.parentEntityId ? entIdMap.get(pendingCmd.parentEntityId) : undefined;
+                              const parentPos = parentMapped ? newPositions[parentMapped] : undefined;
+                              newPositions[newEntId] = parentPos
+                                ? { x: parentPos.x, y: parentPos.y + 160 }
+                                : { x: 460, y: 660 };
+                              const newLayout: StudioLayout = {
+                                scenarioId: newScenario.id,
+                                positions: newPositions,
+                                updatedAt: now,
+                              };
+
+                              await studioDb.saveScenario(newScenario);
+                              for (const e of [...clonedEntities, newEnt]) await studioDb.saveEntity(e);
+                              for (const r of [...clonedRels, ...addedRels]) await studioDb.saveRelationship(r);
+                              await studioDb.saveLayout(newLayout);
+
+                              setScenarios((prev) => [...prev, newScenario]);
+                              setEntities((prev) => [...prev, ...clonedEntities, newEnt]);
+                              setRelationships((prev) => [...prev, ...clonedRels, ...addedRels]);
+                              setLayouts((prev) => [...prev, newLayout]);
+                              setActiveScenarioId(newScenario.id);
+                              setPendingCmd(null);
+                              setQuickCmd('');
+                              setStatusMsg(`已儲存 ${newScenario.name}（保留原有 ${activeScenario.name}）。`);
+                            }}
+                            className="rounded bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800"
+                          >
+                            確認並儲存為新版本 (保留 v1)
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="h-[580px] w-full overflow-hidden rounded-lg border border-slate-200 bg-white">
                     <ReactFlow
                       nodes={rfNodes}
                       edges={rfEdges}
+                      defaultEdgeOptions={{ type: 'step' }}
                       onNodeDragStop={handleNodeDragStop}
                       onConnect={handleConnect}
                       onNodeClick={handleNodeClick}
