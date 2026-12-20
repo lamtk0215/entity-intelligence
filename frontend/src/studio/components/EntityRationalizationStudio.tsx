@@ -481,11 +481,9 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
     { id: 'structure', label: t.tabs.structure, icon: GitFork },
     { id: 'entities', label: t.tabs.entities, icon: Building2 },
     { id: 'relationships', label: t.tabs.relationships, icon: Link2 },
-    { id: 'import', label: t.tabs.import, icon: Upload },
     { id: 'tax', label: t.tabs.tax, icon: ShieldAlert },
     { id: 'rationalize', label: t.tabs.rationalize, icon: SlidersHorizontal },
     { id: 'implementation', label: t.tabs.implementation, icon: CheckSquare },
-    { id: 'reports', label: t.tabs.reports, icon: FileSpreadsheet },
     { id: 'settings', label: t.tabs.settings, icon: Settings },
   ];
 
@@ -1232,23 +1230,6 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                 </div>
               )}
 
-              {/* IMPORT TAB */}
-              {tab === 'import' && activeScenario && (
-                <ImportPanel
-                  groupId={activeGroup.id}
-                  scenarioId={activeScenario.id}
-                  isDemo={activeGroup.isDemo}
-                  onPublish={async (newEnts, newRels) => {
-                    for (const ent of newEnts) await studioDb.saveEntity(ent);
-                    for (const rel of newRels) await studioDb.saveRelationship(rel);
-                    setEntities((prev) => [...prev, ...newEnts]);
-                    setRelationships((prev) => [...prev, ...newRels]);
-                    setStatusMsg(`Imported ${newEnts.length} entities and ${newRels.length} relationships.`);
-                    setTab('structure');
-                  }}
-                />
-              )}
-
               {/* TAX INTELLIGENCE TAB */}
               {tab === 'tax' && (
                 <TaxIntelligencePanel
@@ -1307,76 +1288,119 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
               )}
 
               {/* REPORTS TAB */}
-              {tab === 'reports' && activeScenario && (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  <div className="rounded-lg border border-slate-200 bg-white p-5">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel Workbook (.xlsx)
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600">
-                      Exports Group Summary, Entity Register, Direct Ownership, Indirect Ownership, Intercompany Flows, and Data Validation sheets.
-                    </p>
-                    <button
-                      onClick={() => exportStudioWorkbook(activeGroup, activeScenario, groupEntities, groupRelationships)}
-                      className="mt-4 inline-flex items-center gap-1.5 rounded bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Export Excel Workbook
-                    </button>
-                  </div>
-
-                  <div className="rounded-lg border border-slate-200 bg-white p-5">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                      <FileText className="h-4 w-4 text-red-600" /> PDF Summary Report (.pdf)
-                    </div>
-                    <p className="mt-1 text-xs text-slate-600">
-                      Exports a landscape PDF containing the entity register, relationship schedule, and ownership validation warnings.
-                    </p>
-                    <button
-                      onClick={() => exportStudioPdf(activeGroup, activeScenario, groupEntities, groupRelationships)}
-                      className="mt-4 inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Export PDF Report
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* SETTINGS TAB */}
+              {/* COMBINED IMPORT / EXPORT / SETTINGS TAB */}
               {tab === 'settings' && (
-                <div className="max-w-2xl space-y-4">
-                  <div className="rounded-lg border border-slate-200 bg-white p-4">
-                    <h2 className="text-sm font-semibold text-slate-900">Local-First Privacy Notice</h2>
-                    <p className="mt-1 text-xs text-slate-600">
-                      All data is stored exclusively in this browser&apos;s IndexedDB (<code>ers-local-db</code>). No external databases, AI APIs, or cloud uploads are used in this MVP. Clearing browser data removes local records unless backed up.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={handleExportJson}
-                      className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
-                    >
-                      <Download className="h-3.5 w-3.5" /> Export JSON Backup
-                    </button>
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                    >
-                      <Upload className="h-3.5 w-3.5" /> Restore JSON Backup
-                    </button>
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="application/json"
-                      onChange={handleImportJson}
-                      className="hidden"
-                    />
-                    <button
-                      onClick={handleClearAll}
-                      className="inline-flex items-center gap-1.5 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" /> Delete All Local Data
-                    </button>
-                  </div>
+                <div className="space-y-8">
+                  {activeScenario && (
+                    <section className="space-y-3">
+                      <h2 className="text-sm font-semibold text-slate-900">
+                        {lang === 'zh' ? '1. 匯入資料' : '1. Import Data'}
+                      </h2>
+                      <ImportPanel
+                        groupId={activeGroup.id}
+                        scenarioId={activeScenario.id}
+                        isDemo={activeGroup.isDemo}
+                        onPublish={async (newEnts, newRels) => {
+                          for (const ent of newEnts) await studioDb.saveEntity(ent);
+                          for (const rel of newRels) await studioDb.saveRelationship(rel);
+                          setEntities((prev) => [...prev, ...newEnts]);
+                          setRelationships((prev) => [...prev, ...newRels]);
+                          setStatusMsg(
+                            lang === 'zh'
+                              ? `已匯入 ${newEnts.length} 間實體及 ${newRels.length} 條關聯。`
+                              : `Imported ${newEnts.length} entities and ${newRels.length} relationships.`
+                          );
+                          setTab('structure');
+                        }}
+                      />
+                    </section>
+                  )}
+
+                  {activeScenario && (
+                    <section className="space-y-3">
+                      <h2 className="text-sm font-semibold text-slate-900">
+                        {lang === 'zh' ? '2. 匯出報告' : '2. Export Reports'}
+                      </h2>
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        <div className="rounded-lg border border-slate-200 bg-white p-5">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                            <FileSpreadsheet className="h-4 w-4 text-emerald-600" /> Excel Workbook (.xlsx)
+                          </div>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {lang === 'zh'
+                              ? '匯出集團總覽、實體名冊、直接／間接持股、集團內部交易及數據驗證工作表。'
+                              : 'Exports Group Summary, Entity Register, Direct Ownership, Indirect Ownership, Intercompany Flows, and Data Validation sheets.'}
+                          </p>
+                          <button
+                            onClick={() => exportStudioWorkbook(activeGroup, activeScenario, groupEntities, groupRelationships)}
+                            className="mt-4 inline-flex items-center gap-1.5 rounded bg-emerald-700 px-3 py-2 text-xs font-medium text-white hover:bg-emerald-800"
+                          >
+                            <Download className="h-3.5 w-3.5" /> {lang === 'zh' ? '匯出 Excel 工作簿' : 'Export Excel Workbook'}
+                          </button>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200 bg-white p-5">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                            <FileText className="h-4 w-4 text-red-600" /> PDF Summary Report (.pdf)
+                          </div>
+                          <p className="mt-1 text-xs text-slate-600">
+                            {lang === 'zh'
+                              ? '匯出橫向 PDF 報告，包含實體名冊、股權與關聯明細及驗證警告。'
+                              : 'Exports a landscape PDF containing the entity register, relationship schedule, and ownership validation warnings.'}
+                          </p>
+                          <button
+                            onClick={() => exportStudioPdf(activeGroup, activeScenario, groupEntities, groupRelationships)}
+                            className="mt-4 inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                          >
+                            <Download className="h-3.5 w-3.5" /> {lang === 'zh' ? '匯出 PDF 報告' : 'Export PDF Report'}
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+
+                  <section className="max-w-2xl space-y-4">
+                    <h2 className="text-sm font-semibold text-slate-900">
+                      {lang === 'zh' ? '3. 設定與本地備份' : '3. Settings & Local Backup'}
+                    </h2>
+                    <div className="rounded-lg border border-slate-200 bg-white p-4">
+                      <h3 className="text-sm font-semibold text-slate-900">
+                        {lang === 'zh' ? '本地優先私隱聲明' : 'Local-First Privacy Notice'}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-600">
+                        {lang === 'zh'
+                          ? '所有資料只儲存於此瀏覽器的 IndexedDB（ers-local-db），不會上傳至任何外部伺服器或雲端。清除瀏覽器資料前請先匯出 JSON 備份。'
+                          : "All data is stored exclusively in this browser's IndexedDB (ers-local-db). No external databases, AI APIs, or cloud uploads are used in this MVP. Clearing browser data removes local records unless backed up."}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        onClick={handleExportJson}
+                        className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                      >
+                        <Download className="h-3.5 w-3.5" /> {lang === 'zh' ? '匯出 JSON 備份' : 'Export JSON Backup'}
+                      </button>
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Upload className="h-3.5 w-3.5" /> {lang === 'zh' ? '還原 JSON 備份' : 'Restore JSON Backup'}
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="application/json"
+                        onChange={handleImportJson}
+                        className="hidden"
+                      />
+                      <button
+                        onClick={handleClearAll}
+                        className="inline-flex items-center gap-1.5 rounded border border-red-300 bg-red-50 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-100"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> {lang === 'zh' ? '清除全部本地資料' : 'Delete All Local Data'}
+                      </button>
+                    </div>
+                  </section>
                 </div>
               )}
             </>

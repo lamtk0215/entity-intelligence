@@ -68,7 +68,7 @@ export const STUDIO_I18N: Record<
       rationalize: 'Rationalize',
       implementation: 'Implementation',
       reports: 'Reports',
-      settings: 'Settings',
+      settings: 'Import / Export / Settings',
     },
     chartModes: {
       ownership: 'Ownership',
@@ -100,7 +100,7 @@ export const STUDIO_I18N: Record<
       rationalize: '架構精簡分析',
       implementation: '執行計劃',
       reports: '報告匯出',
-      settings: '設定',
+      settings: '匯入／匯出／設定',
     },
     chartModes: {
       ownership: '股權架構',
