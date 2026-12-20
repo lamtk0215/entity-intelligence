@@ -488,7 +488,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row">
+    <div className="studio-root flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row">
       {/* Left Navigation Sidebar (Desktop/Tablet) */}
       <aside className="hidden w-60 shrink-0 flex-col bg-slate-900 text-slate-100 md:flex">
         <div className="border-b border-slate-800 p-4">
