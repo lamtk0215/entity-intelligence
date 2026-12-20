@@ -65,6 +65,7 @@ export interface StudioEntity {
   id: string;
   groupId: string;
   scenarioId: string;
+  entityCode?: string;
   legalName: string;
   previousNames?: string[];
   jurisdiction: string;

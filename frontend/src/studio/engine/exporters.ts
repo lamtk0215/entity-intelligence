@@ -33,6 +33,7 @@ export function exportStudioWorkbook(
   // 2. Entity Register
   const entityRows = entities.map((e) => ({
     ID: e.id,
+    'Entity Code': e.entityCode ?? '',
     'Legal Name': e.legalName,
     Jurisdiction: e.jurisdiction,
     'Tax Residence': e.taxResidence,
@@ -218,8 +219,9 @@ export function exportStudioPdf(
 
   autoTable(doc, {
     startY: group.isDemo ? 34 : 29,
-    head: [['Legal Name', 'Jurisdiction', 'Classification', 'Status', 'Headcount', 'Revenue', 'Compliance Cost']],
+    head: [['Entity Code', 'Legal Name', 'Jurisdiction', 'Classification', 'Status', 'Headcount', 'Revenue', 'Compliance Cost']],
     body: entities.map((e) => [
+      e.entityCode ?? '',
       e.legalName,
       e.jurisdiction,
       e.classification,

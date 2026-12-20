@@ -1069,6 +1069,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                           <th className="sticky left-0 z-20 min-w-[140px] max-w-[180px] border-r border-slate-200 bg-slate-50 px-3 py-2 shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)]">
                             {lang === 'zh' ? '公司名稱' : 'Legal Name'}
                           </th>
+                          <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '實體編號' : 'Entity Code'}</th>
                           <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '地區' : 'Jur.'}</th>
                           <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '類別' : 'Classification'}</th>
                           <th className="px-3 py-2 whitespace-nowrap">{lang === 'zh' ? '狀態' : 'Status'}</th>
@@ -1083,6 +1084,32 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                           <tr key={e.id} className="group hover:bg-slate-50">
                             <td className="sticky left-0 z-10 min-w-[140px] max-w-[180px] border-r border-slate-200 bg-white px-3 py-2 font-medium shadow-[2px_0_4px_-2px_rgba(15,23,42,0.08)] group-hover:bg-slate-50">
                               {e.legalName}
+                            </td>
+                            <td className="px-3 py-2 whitespace-nowrap">
+                              <input
+                                type="text"
+                                aria-label={lang === 'zh' ? '編輯實體編號' : 'Edit entity code'}
+                                defaultValue={e.entityCode ?? ''}
+                                key={`${e.id}-code-${e.entityCode ?? ''}`}
+                                placeholder={lang === 'zh' ? '例如 E001' : 'e.g. E001'}
+                                onBlur={async (ev) => {
+                                  const next = ev.target.value.trim();
+                                  if (next === (e.entityCode ?? '')) return;
+                                  const updated: StudioEntity = {
+                                    ...e,
+                                    entityCode: next || undefined,
+                                    lastUpdated: new Date().toISOString(),
+                                  };
+                                  await studioDb.saveEntity(updated);
+                                  setEntities((prev) => prev.map((x) => (x.id === e.id ? updated : x)));
+                                }}
+                                onKeyDown={(ev) => {
+                                  if (ev.key === 'Enter') {
+                                    (ev.currentTarget as HTMLInputElement).blur();
+                                  }
+                                }}
+                                className="w-24 rounded border border-slate-300 bg-white px-1.5 py-0.5 text-xs focus:border-sky-500 focus:outline-none focus:ring-1 focus:ring-sky-500"
+                              />
                             </td>
                             <td className="px-3 py-2 whitespace-nowrap">{e.jurisdiction}</td>
                             <td className="px-3 py-2">{e.classification}</td>
