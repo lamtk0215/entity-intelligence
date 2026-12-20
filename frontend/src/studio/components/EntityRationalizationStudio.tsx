@@ -23,6 +23,7 @@ import {
   RefreshCw,
   Settings,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import { analyzeOwnership } from '../engine/ownership';
 import { exportStudioPdf, exportStudioWorkbook } from '../engine/exporters';
 import { ImportPanel } from './ImportPanel';
 import { TaxIntelligencePanel } from './TaxIntelligencePanel';
+import { RationalizationPanel } from './RationalizationPanel';
 import type {
   EntityClassification,
   EntityStatus,
@@ -44,7 +46,7 @@ import type {
   StudioScenario,
 } from '../types';
 
-type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'tax' | 'reports' | 'settings';
+type StudioTab = 'overview' | 'structure' | 'entities' | 'relationships' | 'import' | 'tax' | 'rationalize' | 'reports' | 'settings';
 type ChartMode = 'ownership' | 'flows' | 'risk';
 
 const CLASSIFICATIONS: EntityClassification[] = [
@@ -465,6 +467,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
     { id: 'relationships', label: 'Relationships', icon: Link2 },
     { id: 'import', label: 'Import', icon: Upload },
     { id: 'tax', label: 'Tax Intelligence', icon: ShieldAlert },
+    { id: 'rationalize', label: 'Rationalization', icon: SlidersHorizontal },
     { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -993,6 +996,50 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                 <TaxIntelligencePanel
                   entities={groupEntities}
                   relationships={groupRelationships}
+                />
+              )}
+
+              {/* RATIONALIZATION & SCENARIOS TAB */}
+              {tab === 'rationalize' && activeScenario && (
+                <RationalizationPanel
+                  entities={groupEntities}
+                  relationships={groupRelationships}
+                  scenarios={scenarios.filter((s) => s.groupId === activeGroup.id)}
+                  activeScenario={activeScenario}
+                  onForkScenario={async (name) => {
+                    const now = new Date().toISOString();
+                    const newScenario: StudioScenario = {
+                      id: makeId('scn'),
+                      groupId: activeGroup.id,
+                      name,
+                      description: `Forked from ${activeScenario.name}`,
+                      isBaseline: false,
+                      createdAt: now,
+                      updatedAt: now,
+                    };
+                    const entIdMap = new Map<string, string>();
+                    const clonedEntities = groupEntities.map((e) => {
+                      const newId = makeId('ent');
+                      entIdMap.set(e.id, newId);
+                      return { ...e, id: newId, scenarioId: newScenario.id, lastUpdated: now };
+                    });
+                    const clonedRels = groupRelationships.map((r) => ({
+                      ...r,
+                      id: makeId('rel'),
+                      scenarioId: newScenario.id,
+                      sourceEntityId: entIdMap.get(r.sourceEntityId) ?? r.sourceEntityId,
+                      targetEntityId: entIdMap.get(r.targetEntityId) ?? r.targetEntityId,
+                      lastUpdated: now,
+                    }));
+                    await studioDb.saveScenario(newScenario);
+                    for (const e of clonedEntities) await studioDb.saveEntity(e);
+                    for (const r of clonedRels) await studioDb.saveRelationship(r);
+                    setScenarios((prev) => [...prev, newScenario]);
+                    setEntities((prev) => [...prev, ...clonedEntities]);
+                    setRelationships((prev) => [...prev, ...clonedRels]);
+                    setActiveScenarioId(newScenario.id);
+                    setStatusMsg(`Forked isolated scenario: ${name}`);
+                  }}
                 />
               )}
 
