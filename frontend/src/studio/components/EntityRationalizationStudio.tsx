@@ -1300,6 +1300,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                         groupId={activeGroup.id}
                         scenarioId={activeScenario.id}
                         isDemo={activeGroup.isDemo}
+                        lang={lang}
                         onPublish={async (newEnts, newRels) => {
                           for (const ent of newEnts) await studioDb.saveEntity(ent);
                           for (const rel of newRels) await studioDb.saveRelationship(rel);
@@ -1307,8 +1308,37 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
                           setRelationships((prev) => [...prev, ...newRels]);
                           setStatusMsg(
                             lang === 'zh'
-                              ? `已匯入 ${newEnts.length} 間實體及 ${newRels.length} 條關聯。`
-                              : `Imported ${newEnts.length} entities and ${newRels.length} relationships.`
+                              ? `已匯入 ${newEnts.length} 間實體及 ${newRels.length} 條關聯至目前版本。`
+                              : `Imported ${newEnts.length} entities and ${newRels.length} relationships into the current version.`
+                          );
+                          setTab('structure');
+                        }}
+                        onPublishAsNewVersion={async (newEnts, newRels, versionName) => {
+                          const now = new Date().toISOString();
+                          const newScenario: StudioScenario = {
+                            id: makeId('scn'),
+                            groupId: activeGroup.id,
+                            name: versionName,
+                            description: `Created from imported file (${versionName})`,
+                            isBaseline: false,
+                            createdAt: now,
+                            updatedAt: now,
+                          };
+                          const versionEnts = newEnts.map((e) => ({ ...e, scenarioId: newScenario.id }));
+                          const versionRels = newRels.map((r) => ({ ...r, scenarioId: newScenario.id }));
+
+                          await studioDb.saveScenario(newScenario);
+                          for (const ent of versionEnts) await studioDb.saveEntity(ent);
+                          for (const rel of versionRels) await studioDb.saveRelationship(rel);
+
+                          setScenarios((prev) => [...prev, newScenario]);
+                          setEntities((prev) => [...prev, ...versionEnts]);
+                          setRelationships((prev) => [...prev, ...versionRels]);
+                          setActiveScenarioId(newScenario.id);
+                          setStatusMsg(
+                            lang === 'zh'
+                              ? `已建立新架構圖版本「${versionName}」（${versionEnts.length} 間實體、${versionRels.length} 條關聯）。你可以隨時喺「匯入／匯出／設定」匯出呢個版本嘅 Excel。`
+                              : `Saved new Group Chart version "${versionName}" (${versionEnts.length} entities, ${versionRels.length} relationships). You can export this version as Excel from Import / Export / Settings.`
                           );
                           setTab('structure');
                         }}

@@ -13,7 +13,13 @@ interface ImportPanelProps {
   groupId: string;
   scenarioId: string;
   isDemo: boolean;
+  lang?: 'en' | 'zh';
   onPublish: (entities: StudioEntity[], relationships: StudioRelationship[]) => Promise<void>;
+  onPublishAsNewVersion?: (
+    entities: StudioEntity[],
+    relationships: StudioRelationship[],
+    versionName: string
+  ) => Promise<void>;
 }
 
 const makeId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -22,11 +28,14 @@ export const ImportPanel: React.FC<ImportPanelProps> = ({
   groupId,
   scenarioId,
   isDemo,
+  lang = 'en',
   onPublish,
+  onPublishAsNewVersion,
 }) => {
   const [parsed, setParsed] = useState<ImportParseResult | null>(null);
   const [entities, setEntities] = useState<CandidateEntity[]>([]);
   const [relationships, setRelationships] = useState<CandidateRelationship[]>([]);
+  const [versionName, setVersionName] = useState('');
   const [error, setError] = useState('');
   const [publishing, setPublishing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,6 +54,8 @@ export const ImportPanel: React.FC<ImportPanelProps> = ({
       setParsed(result);
       setEntities(result.entities);
       setRelationships(result.relationships);
+      const baseName = file.name.replace(/\.[^.]+$/, '');
+      setVersionName(`${baseName} (${new Date().toISOString().slice(0, 10)})`);
     } catch (err) {
       setError(`Could not parse file: ${err instanceof Error ? err.message : 'Unknown error'}`);
     } finally {
@@ -52,7 +63,7 @@ export const ImportPanel: React.FC<ImportPanelProps> = ({
     }
   };
 
-  const handlePublish = async () => {
+  const handlePublish = async (asNewVersion = false) => {
     setPublishing(true);
     const now = new Date().toISOString();
     const activeEntities = entities.filter((e) => e.included);
@@ -108,10 +119,16 @@ export const ImportPanel: React.FC<ImportPanelProps> = ({
       })
       .filter((x): x is StudioRelationship => x !== null);
 
-    await onPublish(finalEntities, finalRels);
+    if (asNewVersion && onPublishAsNewVersion) {
+      const label = versionName.trim() || parsed?.fileName || 'New PDF Version';
+      await onPublishAsNewVersion(finalEntities, finalRels, label);
+    } else {
+      await onPublish(finalEntities, finalRels);
+    }
     setParsed(null);
     setEntities([]);
     setRelationships([]);
+    setVersionName('');
     setPublishing(false);
   };
 
@@ -121,23 +138,32 @@ export const ImportPanel: React.FC<ImportPanelProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">
-              Structure Import &amp; Human Verification (Local-Only)
+              {lang === 'zh'
+                ? '架構匯入與人工覆核（本地處理，包括 PDF）'
+                : 'Structure Import & Human Verification (Local-Only, incl. PDF)'}
             </h2>
             <p className="mt-1 text-xs text-slate-600">
-              Upload <strong>.xlsx</strong>, <strong>.csv</strong>, or <strong>.json</strong> files to extract candidate entities and relationships locally in your browser.
-              No files leave your device. PDF/image files are flagged for manual entry in this MVP.
+              {lang === 'zh' ? (
+                <>
+                  上載 <strong>.pdf</strong>、<strong>.xlsx</strong>、<strong>.csv</strong> 或 <strong>.json</strong>，系統會於瀏覽器本地解析公司與股權關係，並可<strong>更新目前版本</strong>或<strong>另存為新集團架構圖版本</strong>（可直接匯出新 Excel）。檔案不會上載至任何伺服器。
+                </>
+              ) : (
+                <>
+                  Upload <strong>.pdf</strong>, <strong>.xlsx</strong>, <strong>.csv</strong>, or <strong>.json</strong> files to extract candidate entities and relationships locally in your browser. Update the current version or save as a <strong>new Group Chart version</strong> (ready to export as Excel). No files leave your device.
+                </>
+              )}
             </p>
           </div>
           <button
             onClick={() => inputRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
           >
-            <Upload className="h-3.5 w-3.5" /> Select File
+            <Upload className="h-3.5 w-3.5" /> {lang === 'zh' ? '選擇檔案 (PDF / Excel / CSV)' : 'Select File'}
           </button>
           <input
             ref={inputRef}
             type="file"
-            accept=".xlsx,.csv,.json,.pdf,.png,.jpg,.jpeg"
+            accept=".pdf,.xlsx,.csv,.json,.png,.jpg,.jpeg"
             onChange={handleFile}
             className="hidden"
           />
@@ -147,27 +173,53 @@ export const ImportPanel: React.FC<ImportPanelProps> = ({
 
       {parsed && (
         <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs">
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
               <FileUp className="h-4 w-4 text-sky-600" />
               <span className="font-semibold">{parsed.fileName}</span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium">
                 {parsed.fileType}
               </span>
               <span className="text-slate-500">
-                {entities.filter((e) => e.included).length} entities · {relationships.filter((r) => r.included).length} relationships
+                {entities.filter((e) => e.included).length} {lang === 'zh' ? '間實體' : 'entities'} ·{' '}
+                {relationships.filter((r) => r.included).length} {lang === 'zh' ? '條關聯' : 'relationships'}
               </span>
             </div>
-            {(entities.length > 0 || relationships.length > 0) && (
-              <button
-                disabled={publishing || issues.some((i) => i.severity === 'error')}
-                onClick={handlePublish}
-                className="inline-flex items-center gap-1.5 rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                {publishing ? 'Publishing…' : 'Approve & Publish to Group'}
-              </button>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {onPublishAsNewVersion && (
+                <>
+                  <input
+                    type="text"
+                    value={versionName}
+                    onChange={(e) => setVersionName(e.target.value)}
+                    placeholder={lang === 'zh' ? '新版本名稱...' : 'New version name...'}
+                    className="w-48 rounded border border-slate-300 px-2 py-1 text-xs"
+                  />
+                  <button
+                    disabled={publishing || issues.some((i) => i.severity === 'error')}
+                    onClick={() => handlePublish(true)}
+                    className="inline-flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {publishing
+                      ? lang === 'zh' ? '儲存中…' : 'Saving…'
+                      : lang === 'zh' ? '另存為新架構圖版本' : 'Save as New Version'}
+                  </button>
+                </>
+              )}
+              {(entities.length > 0 || relationships.length > 0) && (
+                <button
+                  disabled={publishing || issues.some((i) => i.severity === 'error')}
+                  onClick={() => handlePublish(false)}
+                  className="inline-flex items-center gap-1.5 rounded bg-emerald-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {publishing
+                    ? lang === 'zh' ? '更新中…' : 'Publishing…'
+                    : lang === 'zh' ? '更新目前版本' : 'Update Current Version'}
+                </button>
+              )}
+            </div>
           </div>
 
           {issues.length > 0 && (

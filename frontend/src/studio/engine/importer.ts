@@ -44,11 +44,12 @@ export interface ImportValidationIssue {
 
 export interface ImportParseResult {
   fileName: string;
-  fileType: 'XLSX' | 'CSV' | 'JSON' | 'PDF_PLACEHOLDER' | 'IMAGE_PLACEHOLDER';
+  fileType: 'XLSX' | 'CSV' | 'JSON' | 'PDF' | 'PDF_PLACEHOLDER' | 'IMAGE_PLACEHOLDER';
   entities: CandidateEntity[];
   relationships: CandidateRelationship[];
   issues: ImportValidationIssue[];
   note?: string;
+  rawText?: string;
 }
 
 const VALID_CLASSIFICATIONS: Set<string> = new Set([
@@ -351,19 +352,131 @@ export async function parseStructureFile(file: File): Promise<ImportParseResult>
   }
 
   if (lower.endsWith('.pdf')) {
+    const pdfjs = await import('pdfjs-dist');
+
+    const arrayBuffer = await file.arrayBuffer();
+    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(arrayBuffer) });
+    const pdf = await loadingTask.promise;
+
+    const lines: string[] = [];
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum);
+      const content = await page.getTextContent();
+      const pageText = content.items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (pageText) {
+        lines.push(...pageText.split(/\s{2,}|\n|(?<=\))\s+(?=[A-Z\u4e00-\u9fff])/));
+      }
+    }
+
+    const fullText = lines.join('\n').trim();
+    const entityPattern =
+      /([A-Za-z0-9&.,'’\-() ]{2,60}?(?:Limited|Ltd\.?|Inc\.?|Corp\.?|Corporation|Holdings?|Pte\.?\s*Ltd\.?|LLC|LLP|GmbH|B\.V\.|S\.A\.|PLC|LP)|[\u4e00-\u9fffA-Za-z0-9（）()]{2,30}(?:有限公司|股份有限公司|控股|集團|企業))/gi;
+
+    const jurHint = (s: string): string => {
+      const u = s.toUpperCase();
+      if (/\b(HK|HONG KONG|香港)\b/.test(u)) return 'HK';
+      if (/\b(SG|SINGAPORE|新加坡)\b/.test(u)) return 'SG';
+      if (/\b(UK|GB|UNITED KINGDOM|ENGLAND|英國)\b/.test(u)) return 'UK';
+      if (/\b(US|USA|DELAWARE|UNITED STATES|美國)\b/.test(u)) return 'US';
+      if (/\b(AU|AUSTRALIA|澳洲)\b/.test(u)) return 'AU';
+      if (/\b(UAE|DUBAI|ADGM|DIFC)\b/.test(u)) return 'UAE';
+      if (/\b(BVI|BRITISH VIRGIN)\b/.test(u)) return 'BVI';
+      if (/\b(CAYMAN)\b/.test(u)) return 'KY';
+      if (/\b(CN|CHINA|PRC|SHANGHAI|SHENZHEN|BEIJING|中國|上海|深圳|北京)\b/.test(u)) return 'CN';
+      if (/\b(JP|JAPAN|日本)\b/.test(u)) return 'JP';
+      return 'HK';
+    };
+
+    const seen = new Set<string>();
+    const pdfEntities: CandidateEntity[] = [];
+    const matches = fullText.matchAll(entityPattern);
+    for (const m of matches) {
+      const rawName = m[1].replace(/\s+/g, ' ').trim();
+      if (rawName.length < 4) continue;
+      const key = rawName.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      const contextStart = Math.max(0, (m.index ?? 0) - 20);
+      const contextEnd = Math.min(fullText.length, (m.index ?? 0) + rawName.length + 30);
+      const ctx = fullText.slice(contextStart, contextEnd);
+
+      const lowerName = rawName.toLowerCase();
+      const classification: EntityClassification =
+        /holding|控股|集團/.test(lowerName)
+          ? 'Holding'
+          : /dormant|inactive/.test(lowerName)
+            ? 'Dormant'
+            : /service|管理|顧問/.test(lowerName)
+              ? 'Services'
+              : /ip|intellectual|royalt/.test(lowerName)
+                ? 'Intellectual Property Holding'
+                : 'Trading';
+
+      pdfEntities.push({
+        tempId: `pdf-ent-${pdfEntities.length + 1}`,
+        legalName: rawName,
+        jurisdiction: jurHint(ctx),
+        classification,
+        status: 'Active',
+        headcount: 0,
+        annualRevenue: 0,
+        complianceCost: 0,
+        verificationStatus: 'AI extracted',
+        sourceRef: `${file.name} (${pdf.numPages}p)`,
+        included: true,
+      });
+      if (pdfEntities.length >= 60) break;
+    }
+
+    // Attempt simple ownership links when percentages appear between consecutive entities
+    const pdfRels: CandidateRelationship[] = [];
+    const pctMatches = [...fullText.matchAll(/(\d{1,3}(?:\.\d+)?)\s*%/g)];
+    if (pdfEntities.length >= 2 && pctMatches.length > 0) {
+      for (let i = 1; i < pdfEntities.length; i++) {
+        const pctRaw = pctMatches[i - 1]?.[1];
+        const pct = pctRaw ? Math.min(100, Math.max(0, Number(pctRaw))) : 100;
+        pdfRels.push({
+          tempId: `pdf-rel-${i}`,
+          sourceName: pdfEntities[0].legalName,
+          targetName: pdfEntities[i].legalName,
+          type: 'Ownership',
+          ownershipPct: pct,
+          verificationStatus: 'AI extracted',
+          sourceRef: file.name,
+          included: true,
+        });
+      }
+    }
+
+    const issues = validateCandidates(pdfEntities, pdfRels);
+    if (pdfEntities.length === 0) {
+      issues.push({
+        severity: 'warning',
+        code: 'PDF_NO_TEXT_ENTITIES',
+        message:
+          'No entity names were auto-detected from this PDF (it may be scanned/image-only). You can still save it as a new Group Chart version and add/edit entities manually.',
+      });
+    } else {
+      issues.push({
+        severity: 'warning',
+        code: 'PDF_REVIEW_REQUIRED',
+        message: `Extracted ${pdfEntities.length} candidate entities from ${pdf.numPages} PDF page(s). Please review and verify names, jurisdictions, and ownership % before saving.`,
+      });
+    }
+
     return {
       fileName: file.name,
-      fileType: 'PDF_PLACEHOLDER',
-      entities: [],
-      relationships: [],
-      issues: [
-        {
-          severity: 'warning',
-          code: 'PDF_MANUAL_REQUIRED',
-          message: 'Automated PDF org-chart extraction is not enabled in the local-only MVP. Please enter entities manually or upload an XLSX/CSV/JSON template.',
-        },
-      ],
-      note: 'PDF file received locally (not uploaded anywhere).',
+      fileType: 'PDF',
+      entities: pdfEntities,
+      relationships: pdfRels,
+      issues,
+      note: `Extracted locally from ${pdf.numPages} page(s) of ${file.name} (never uploaded to any server).`,
+      rawText: fullText.slice(0, 4000),
     };
   }
 
