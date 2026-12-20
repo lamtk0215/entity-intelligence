@@ -252,6 +252,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
       .filter((r) => (chartMode === 'flows' ? r.type !== 'Ownership' : chartMode === 'ownership' ? r.type === 'Ownership' : true))
       .map((r) => ({
         id: r.id,
+        type: 'straight',
         source: r.sourceEntityId,
         target: r.targetEntityId,
         label:
