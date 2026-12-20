@@ -39,6 +39,7 @@ import { ImportPanel } from './ImportPanel';
 import { TaxIntelligencePanel } from './TaxIntelligencePanel';
 import { RationalizationPanel } from './RationalizationPanel';
 import { ImplementationPanel } from './ImplementationPanel';
+import { loadStudioLang, saveStudioLang, STUDIO_I18N, type StudioLang } from '../i18n';
 import type {
   EntityClassification,
   EntityStatus,
@@ -91,6 +92,12 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
   onBackToAtlas,
 }) => {
   const [tab, setTab] = useState<StudioTab>('overview');
+  const [lang, setLang] = useState<StudioLang>(() => loadStudioLang());
+  const t = STUDIO_I18N[lang];
+  const toggleLang = (next: StudioLang) => {
+    setLang(next);
+    saveStudioLang(next);
+  };
   const [chartMode, setChartMode] = useState<ChartMode>('ownership');
   const [groups, setGroups] = useState<StudioGroup[]>([]);
   const [scenarios, setScenarios] = useState<StudioScenario[]>([]);
@@ -470,16 +477,16 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
   const dormantCount = groupEntities.filter((e) => e.status === 'Dormant' || e.classification === 'Dormant').length;
 
   const navItems: { id: StudioTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'structure', label: 'Group Structure', icon: GitFork },
-    { id: 'entities', label: 'Entities', icon: Building2 },
-    { id: 'relationships', label: 'Relationships', icon: Link2 },
-    { id: 'import', label: 'Import', icon: Upload },
-    { id: 'tax', label: 'Tax Intelligence', icon: ShieldAlert },
-    { id: 'rationalize', label: 'Rationalization', icon: SlidersHorizontal },
-    { id: 'implementation', label: 'Implementation', icon: CheckSquare },
-    { id: 'reports', label: 'Reports', icon: FileSpreadsheet },
-    { id: 'settings', label: 'Settings', icon: Settings },
+    { id: 'overview', label: t.tabs.overview, icon: LayoutDashboard },
+    { id: 'structure', label: t.tabs.structure, icon: GitFork },
+    { id: 'entities', label: t.tabs.entities, icon: Building2 },
+    { id: 'relationships', label: t.tabs.relationships, icon: Link2 },
+    { id: 'import', label: t.tabs.import, icon: Upload },
+    { id: 'tax', label: t.tabs.tax, icon: ShieldAlert },
+    { id: 'rationalize', label: t.tabs.rationalize, icon: SlidersHorizontal },
+    { id: 'implementation', label: t.tabs.implementation, icon: CheckSquare },
+    { id: 'reports', label: t.tabs.reports, icon: FileSpreadsheet },
+    { id: 'settings', label: t.tabs.settings, icon: Settings },
   ];
 
   return (
@@ -488,7 +495,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
       <aside className="hidden w-60 shrink-0 flex-col bg-slate-900 text-slate-100 md:flex">
         <div className="border-b border-slate-800 p-4">
           <div className="text-xs font-semibold uppercase tracking-wider text-sky-400">
-            Entity Rationalization Studio
+            {t.appTitle}
           </div>
           <div className="mt-1 text-[11px] text-slate-400">Local-First · IndexedDB MVP</div>
         </div>
@@ -516,7 +523,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
               onClick={onBackToAtlas}
               className="w-full rounded-md border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800 hover:text-white"
             >
-              Back to ATLAS Compliance
+              {t.backToAtlas}
             </button>
           </div>
         )}
@@ -528,7 +535,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-base font-semibold text-slate-900">
-              {activeGroup ? activeGroup.name : 'No Group Loaded'}
+              {activeGroup ? activeGroup.name : lang === 'zh' ? '尚未載入集團' : 'No Group Loaded'}
             </h1>
             {activeGroup?.isDemo && (
               <span className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">
@@ -537,6 +544,26 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex overflow-hidden rounded border border-slate-300 bg-white text-xs">
+              <button
+                type="button"
+                onClick={() => toggleLang('en')}
+                className={`px-2 py-1 font-medium transition ${
+                  lang === 'en' ? 'bg-sky-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => toggleLang('zh')}
+                className={`px-2 py-1 font-medium transition ${
+                  lang === 'zh' ? 'bg-sky-600 text-white' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                繁中
+              </button>
+            </div>
             {groups.length > 0 && (
               <select
                 value={activeGroup?.id ?? ''}
@@ -549,7 +576,7 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
               >
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
-                    {g.name} {g.isDemo ? '(Demo)' : ''}
+                    {g.name} {g.isDemo ? (lang === 'zh' ? '(示範)' : '(Demo)') : ''}
                   </option>
                 ))}
               </select>
@@ -558,13 +585,13 @@ export const EntityRationalizationStudio: React.FC<{ onBackToAtlas?: () => void 
               onClick={handleLoadDemo}
               className="inline-flex items-center gap-1 rounded bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
             >
-              <RefreshCw className="h-3.5 w-3.5" /> Load Demo Group
+              <RefreshCw className="h-3.5 w-3.5" /> {lang === 'zh' ? '載入示範集團' : 'Load Demo Group'}
             </button>
             <button
               onClick={handleCreateUserGroup}
               className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
-              <Plus className="h-3.5 w-3.5" /> New Group
+              <Plus className="h-3.5 w-3.5" /> {lang === 'zh' ? '新增集團' : 'New Group'}
             </button>
           </div>
         </header>
